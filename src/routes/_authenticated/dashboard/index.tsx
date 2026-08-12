@@ -618,7 +618,12 @@ function Dashboard() {
   })
 
   const { mutate: savePreferences } = useMutation({
-    mutationFn: (payload: { min_match_score?: number; salary_enabled?: boolean }) =>
+    mutationFn: (payload: {
+      min_match_score?: number
+      salary_enabled?: boolean
+      salary_min?: number | null
+      salary_max?: number | null
+    }) =>
       everApplyApi('/users/preferences', getToken, {
         method: 'PUT',
         data: payload,
@@ -641,6 +646,14 @@ function Dashboard() {
 
   const handleSalaryRangeChange = (val: [number, number]) => {
     setSalaryRange(val)
+  }
+
+  const handleSalaryRangeCommit = ([min, max]: [number, number]) => {
+    // Boundary values are stored as null, same as the preferences page.
+    savePreferences({
+      salary_min: isEqual(min, 0) ? null : min,
+      salary_max: isEqual(max, SALARY_MAX) ? null : max,
+    })
   }
 
   const handleVisit = (jobId: string) => {
@@ -793,6 +806,7 @@ function Dashboard() {
                     max={SALARY_MAX}
                     step={5000}
                     onValueChange={(val) => handleSalaryRangeChange(val as [number, number])}
+                    onValueCommitted={(val) => handleSalaryRangeCommit(val as [number, number])}
                   />
                 )}
               </div>
