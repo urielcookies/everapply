@@ -1,8 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { useMutation } from '@tanstack/react-query'
+import axios from 'axios'
 import { z } from 'zod'
-import { isEqual } from 'lodash'
+import { isEmpty, isEqual } from 'lodash'
 import { useAuth } from '@clerk/clerk-react'
 import { MapPin, DollarSign, ShieldAlert, Wifi, Target } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,7 +12,7 @@ import { useUserStore } from '#/stores/useUserStore'
 import { everApplyApi } from '#/lib/api'
 import Container from '#/components/Container'
 import { Switch } from '#/components/ui/switch'
-import { Input } from '#/components/ui/input'
+import LocationCombobox from '#/components/LocationCombobox'
 import { Label } from '#/components/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
 import { Button } from '#/components/ui/button'
@@ -20,7 +22,7 @@ export const Route = createFileRoute('/_authenticated/preferences')({
   component: Preferences,
 })
 
-type RemoteType = 'remote' | 'hybrid' | 'onsite'
+type WorkType = 'remote' | 'hybrid' | 'onsite' | 'all'
 
 const RADIUS_OPTIONS = [5, 10, 15, 25, 50, 100] as const
 const SALARY_MAX = 300000
@@ -39,7 +41,7 @@ function salaryRangeLabel(range: [number, number]): string {
 }
 
 const preferencesSchema = z.object({
-  remote_type: z.enum(['remote', 'hybrid', 'onsite']),
+  work_type: z.enum(['remote', 'hybrid', 'onsite', 'all']),
   preferred_location: z.string().optional(),
   radius_miles: z.number().optional(),
   salary_min: z.number().min(0).optional(),
@@ -53,7 +55,7 @@ type Preferences = z.infer<typeof preferencesSchema>
 
 function getDefaults(prefs: Record<string, unknown> | null): Preferences {
   return {
-    remote_type: (prefs?.remote_type as RemoteType) ?? 'remote',
+    work_type: (prefs?.work_type as WorkType) ?? (prefs?.remote_type as WorkType) ?? 'remote',
     preferred_location: (prefs?.preferred_location as string) ?? '',
     radius_miles: (prefs?.radius_miles as number) ?? 25,
     salary_min: (prefs?.salary_min as number) ?? undefined,
@@ -109,10 +111,13 @@ function Preferences() {
       await fetchUser(getToken)
       toast.success('Preferences saved')
     },
-    onError: () => {
-      toast.error('Failed to save preferences')
+    onError: (err) => {
+      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null
+      toast.error(detail ?? 'Failed to save preferences')
     },
   })
+
+  const [locationError, setLocationError] = useState<string | null>(null)
 
   const form = useForm({
     defaultValues: getDefaults(user.preferences),
@@ -120,12 +125,22 @@ function Preferences() {
       const result = preferencesSchema.safeParse(value)
       if (!result.success) return
 
+      // Anything but Remote is scoped to a radius, which needs an origin.
+      if (
+        !isEqual(result.data.work_type, 'remote') &&
+        isEmpty(result.data.preferred_location?.trim())
+      ) {
+        setLocationError('Preferred location is required for hybrid, on-site, and All.')
+        return
+      }
+      setLocationError(null)
+
       await savePreferences({
         ...result.data,
         preferred_location: result.data.preferred_location || undefined,
         salary_min: result.data.salary_min ?? null,
         salary_max: result.data.salary_max ?? null,
-        radius_miles: isEqual(result.data.remote_type, 'remote')
+        radius_miles: isEqual(result.data.work_type, 'remote')
           ? undefined
           : result.data.radius_miles,
       })
@@ -144,20 +159,20 @@ function Preferences() {
         <Section
           icon={<Wifi size={14} />}
           title="Work type"
-          description="The type of work arrangement you're looking for."
+          description="The type of work arrangement you're looking for. All finds remote jobs anywhere, plus hybrid and on-site jobs near you."
         >
-          <form.Field name="remote_type">
+          <form.Field name="work_type">
             {(field) => (
               <div className="flex flex-col gap-2">
                 <ToggleGroup
                   value={[field.state.value]}
                   onValueChange={(val: string[]) => {
                     const next = val.find((v) => v !== field.state.value)
-                    if (next) { field.handleChange(next as RemoteType); triggerSave() }
+                    if (next) { field.handleChange(next as WorkType); triggerSave() }
                   }}
                   className="justify-start gap-2"
                 >
-                  {(['remote', 'hybrid', 'onsite'] as RemoteType[]).map((type) => (
+                  {(['remote', 'hybrid', 'onsite', 'all'] as WorkType[]).map((type) => (
                     <ToggleGroupItem
                       key={type}
                       value={type}
@@ -172,31 +187,33 @@ function Preferences() {
           </form.Field>
         </Section>
 
-        {/* Location */}
-        <Section
-          icon={<MapPin size={14} />}
-          title="Location"
-          description="Your preferred city or region. Radius only applies for hybrid and on-site roles."
-        >
-          <form.Field name="preferred_location">
-            {(field) => (
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-xs font-medium text-muted-foreground">
-                  Preferred location
-                </Label>
-                <Input
-                  placeholder="e.g. New York, NY"
-                  value={field.state.value}
-                  onChange={(e) => field.handleChange(e.target.value)}
-                  onBlur={() => { field.handleBlur(); triggerSave() }}
-                />
-              </div>
-            )}
-          </form.Field>
+        {/* Location — a remote-only search isn't scoped to a place */}
+        <form.Subscribe selector={(s) => s.values.work_type}>
+          {(workType) =>
+            isEqual(workType, 'remote') ? null : (
+              <Section
+                icon={<MapPin size={14} />}
+                title="Location"
+                description="Your preferred city or region, and how far from it to search."
+              >
+                <form.Field name="preferred_location">
+                  {(field) => (
+                    <div className="flex flex-col gap-1.5">
+                      <Label className="text-xs font-medium text-muted-foreground">
+                        Preferred location
+                      </Label>
+                      <LocationCombobox
+                        value={field.state.value ?? ''}
+                        onSelect={(location) => { field.handleChange(location); triggerSave() }}
+                        invalid={!isEmpty(locationError)}
+                      />
+                      {locationError && (
+                        <p className="text-xs text-destructive">{locationError}</p>
+                      )}
+                    </div>
+                  )}
+                </form.Field>
 
-          <form.Field name="remote_type">
-            {(remoteField) =>
-              !isEqual(remoteField.state.value, 'remote') ? (
                 <form.Field name="radius_miles">
                   {(field) => (
                     <div className="flex flex-col gap-2">
@@ -219,10 +236,10 @@ function Preferences() {
                     </div>
                   )}
                 </form.Field>
-              ) : null
-            }
-          </form.Field>
-        </Section>
+              </Section>
+            )
+          }
+        </form.Subscribe>
 
         {/* Salary */}
         <Section

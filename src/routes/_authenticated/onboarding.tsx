@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import axios from 'axios'
-import { isEqual } from 'lodash'
+import { isEmpty, isEqual } from 'lodash'
 import { useCallback, useEffect, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { useMutation } from '@tanstack/react-query'
@@ -11,7 +11,7 @@ import { everApplyApi } from '#/lib/api'
 import { Progress } from '#/components/ui/progress'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#/components/ui/card'
 import { Button } from '#/components/ui/button'
-import { Input } from '#/components/ui/input'
+import LocationCombobox from '#/components/LocationCombobox'
 import { Label } from '#/components/ui/label'
 import { Slider } from '#/components/ui/slider'
 import { Switch } from '#/components/ui/switch'
@@ -22,14 +22,20 @@ export const Route = createFileRoute('/_authenticated/onboarding')({
   component: Onboarding,
 })
 
+type WorkType = 'remote' | 'hybrid' | 'onsite' | 'all'
+
+// The UI lets you tick several arrangements; the API takes a single work_type,
+// where 'all' means remote anywhere plus hybrid/on-site within the radius.
+function toWorkType(selected: string[]): WorkType {
+  return selected.length > 1 ? 'all' : (selected[0] as WorkType)
+}
+
 const preferencesSchema = z.object({
   work_type: z.array(z.string()).min(1, 'Select at least one work type'),
   location: z.string().optional(),
   min_score: z.number().min(0).max(100),
   security_clearance: z.boolean(),
 })
-
-type Preferences = z.infer<typeof preferencesSchema>
 
 function Onboarding() {
   const { user, fetchUser } = useUserStore()
@@ -94,15 +100,23 @@ function Onboarding() {
     },
   })
 
+  const [prefsError, setPrefsError] = useState<string | null>(null)
+  const [locationError, setLocationError] = useState<string | null>(null)
+
   const { mutateAsync: savePreferences } = useMutation({
-    mutationFn: (data: Preferences) =>
+    mutationFn: (data: { work_type: WorkType; preferred_location?: string }) =>
       everApplyApi('/users/preferences', getToken, {
         method: 'PUT',
         data,
       }),
     onSuccess: async () => {
+      setPrefsError(null)
       await fetchUser(getToken)
       navigate({ to: '/dashboard' })
+    },
+    onError: (err) => {
+      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null
+      setPrefsError(detail ?? 'Failed to save preferences. Please try again.')
     },
   })
 
@@ -119,7 +133,23 @@ function Onboarding() {
         console.error('Preferences validation failed:', result.error.flatten())
         return
       }
-      await savePreferences(result.data)
+      const work_type = toWorkType(result.data.work_type)
+      const location = result.data.location?.trim()
+
+      if (!isEqual(work_type, 'remote') && isEmpty(location)) {
+        setLocationError('Pick a preferred location, or choose Remote only.')
+        return
+      }
+      setLocationError(null)
+
+      try {
+        await savePreferences({
+          work_type,
+          preferred_location: isEqual(work_type, 'remote') ? undefined : location,
+        })
+      } catch {
+        // surfaced by the mutation's onError
+      }
     },
   })
 
@@ -259,25 +289,21 @@ function Onboarding() {
               <form.Subscribe selector={(s) => s.values.work_type}>
                 {(workType) =>
                   workType.length > 0 && workType.every((t) => isEqual(t, 'remote')) ? null : (
-                    <form.Field
-                      name="location"
-                      validators={{
-                        onBlur: ({ value }) =>
-                          !value || isEqual(value.trim().length, 0) ? 'Location is required' : undefined,
-                      }}
-                    >
+                    <form.Field name="location">
                       {(field) => (
                         <div className="flex flex-col gap-2">
                           <Label htmlFor="location">Preferred location</Label>
-                          <Input
+                          <LocationCombobox
                             id="location"
-                            placeholder="e.g. New York, NY or Remote"
-                            value={field.state.value}
-                            onChange={(e) => field.handleChange(e.target.value)}
-                            onBlur={field.handleBlur}
+                            value={field.state.value ?? ''}
+                            onSelect={(location) => {
+                              field.handleChange(location)
+                              setLocationError(null)
+                            }}
+                            invalid={!isEmpty(locationError)}
                           />
-                          {field.state.meta.errors.length > 0 && (
-                            <p className="text-xs text-destructive">{field.state.meta.errors[0]}</p>
+                          {locationError && (
+                            <p className="text-xs text-destructive">{locationError}</p>
                           )}
                         </div>
                       )}
@@ -330,6 +356,10 @@ function Onboarding() {
                   </div>
                 )}
               </form.Field>
+
+              {prefsError && (
+                <p className="text-xs text-destructive">{prefsError}</p>
+              )}
 
               <form.Subscribe selector={(s) => s.isSubmitting}>
                 {(isSubmitting) => (
