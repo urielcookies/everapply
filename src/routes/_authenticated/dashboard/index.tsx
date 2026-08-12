@@ -195,6 +195,17 @@ function ErrorState({ error }: { error: Error }) {
   )
 }
 
+// The scraper runs on Mountain Time, so the weekday has to be read in that zone
+// rather than the viewer's — otherwise a Friday-night user abroad sees the
+// wrong message.
+function isMountainWeekend(): boolean {
+  const day = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Denver',
+    weekday: 'short',
+  }).format(new Date())
+  return isEqual(day, 'Sat') || isEqual(day, 'Sun')
+}
+
 function EmptyState({ status }: { status: MatchStatus }) {
   return (
     <motion.div
@@ -209,7 +220,9 @@ function EmptyState({ status }: { status: MatchStatus }) {
         <p className="text-sm font-semibold text-foreground">No {status} matches</p>
         {isEqual(status, 'new') ? (
           <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
-            New matches are fetched at 9:00 AM Mountain Time daily, with an additional run at 12:00 PM on weekdays. Check back then.
+            {isMountainWeekend()
+              ? 'No fetches run over the weekend. The next batch arrives Monday at 6:00 AM Mountain Time.'
+              : 'New matches are fetched on weekdays at 6:00 AM, 10:00 AM, 2:00 PM and 6:00 PM Mountain Time. Check back then.'}
           </p>
         ) : (
           <p className="text-xs text-muted-foreground">Nothing here yet.</p>
@@ -677,10 +690,12 @@ function Dashboard() {
 
   const filteredMatches = filter(matches, (m) => {
     if (m.score < minScore) return false
+    // The job's whole range has to fit inside the filter — a posting that can
+    // pay above the ceiling is out, even if part of its range is in range.
     if (salaryFilterActive) {
       const { salary_min, salary_max } = m.job
-      if (salary_min != null && salary_min > salaryRange[1]) return false
-      if (salary_max != null && salary_max < salaryRange[0]) return false
+      if (salary_min != null && salary_min < salaryRange[0]) return false
+      if (salary_max != null && salary_max > salaryRange[1]) return false
     }
     return true
   })
