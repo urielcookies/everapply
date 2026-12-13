@@ -255,7 +255,7 @@ function Preferences() {
                             <ToggleGroupItem
                               key={type}
                               value={type}
-                              className="rounded-lg border border-border px-4 py-2 text-xs font-medium data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+                              className="rounded-lg border border-border px-4 py-2 text-xs font-medium aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
                             >
                               {ARRANGEMENT_LABELS[type]}
                             </ToggleGroupItem>
