@@ -4,9 +4,9 @@ import { useForm } from '@tanstack/react-form'
 import { useMutation } from '@tanstack/react-query'
 import axios from 'axios'
 import { z } from 'zod'
-import { isEmpty, isEqual } from 'lodash'
+import { filter, includes, isEmpty, isEqual, isNil, map, size, trim, without } from 'lodash'
 import { useAuth } from '@clerk/clerk-react'
-import { MapPin, DollarSign, ShieldAlert, Wifi, Target } from 'lucide-react'
+import { MapPin, DollarSign, ShieldAlert, Wifi, Target, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useUserStore } from '#/stores/useUserStore'
 import { everApplyApi } from '#/lib/api'
@@ -23,8 +23,18 @@ export const Route = createFileRoute('/_authenticated/preferences')({
 })
 
 type WorkType = 'remote' | 'hybrid' | 'onsite' | 'all'
+type JobArrangement = Exclude<WorkType, 'all'>
+
+const ARRANGEMENTS: JobArrangement[] = ['onsite', 'hybrid', 'remote']
+const ARRANGEMENT_LABELS: Record<JobArrangement, string> = {
+  onsite: 'On-site',
+  hybrid: 'Hybrid',
+  remote: 'Remote',
+}
 
 const RADIUS_OPTIONS = [5, 10, 15, 25, 50, 100] as const
+const DEFAULT_RADIUS = 50
+const MAX_LOCATIONS = 3
 const SALARY_MAX = 300000
 
 function formatSalary(val: number): string {
@@ -40,10 +50,17 @@ function salaryRangeLabel(range: [number, number]): string {
   return `${formatSalary(min)} – ${formatSalary(max)}`
 }
 
+const locationSchema = z.object({
+  name: z.string(),
+  radius_miles: z.number(),
+  work_types: z.array(z.enum(['remote', 'hybrid', 'onsite'])).min(1),
+})
+
+type LocationPref = z.infer<typeof locationSchema>
+
 const preferencesSchema = z.object({
-  work_type: z.enum(['remote', 'hybrid', 'onsite', 'all']),
-  preferred_location: z.string().optional(),
-  radius_miles: z.number().optional(),
+  locations: z.array(locationSchema).max(MAX_LOCATIONS),
+  remote_anywhere: z.boolean(),
   salary_min: z.number().min(0).optional(),
   salary_max: z.number().min(0).optional(),
   salary_enabled: z.boolean(),
@@ -53,11 +70,37 @@ const preferencesSchema = z.object({
 
 type Preferences = z.infer<typeof preferencesSchema>
 
+// Prefs saved before multi-location support hold a single work_type + location.
+// Mirrors the backend's conversion so the form shows what's actually being searched.
+function legacyWorkType(prefs: Record<string, unknown> | null): WorkType | undefined {
+  return (prefs?.work_type as WorkType) ?? (prefs?.remote_type as WorkType) ?? undefined
+}
+
+function getLocations(prefs: Record<string, unknown> | null): LocationPref[] {
+  if (!isNil(prefs?.locations)) return prefs?.locations as LocationPref[]
+
+  const workType = legacyWorkType(prefs)
+  const name = trim((prefs?.preferred_location as string) ?? '')
+  if (isEmpty(name) || !includes(['hybrid', 'onsite', 'all'], workType)) return []
+
+  return [{
+    name,
+    radius_miles: (prefs?.radius_miles as number) ?? DEFAULT_RADIUS,
+    work_types: isEqual(workType, 'all') ? ARRANGEMENTS : [workType as JobArrangement],
+  }]
+}
+
+function getRemoteAnywhere(prefs: Record<string, unknown> | null): boolean {
+  if (!isNil(prefs?.remote_anywhere)) return prefs?.remote_anywhere as boolean
+  if (!isNil(prefs?.locations)) return false
+  // No preference yet defaults to remote, as the old Work type picker did
+  return !includes(['hybrid', 'onsite'], legacyWorkType(prefs))
+}
+
 function getDefaults(prefs: Record<string, unknown> | null): Preferences {
   return {
-    work_type: (prefs?.work_type as WorkType) ?? (prefs?.remote_type as WorkType) ?? 'remote',
-    preferred_location: (prefs?.preferred_location as string) ?? '',
-    radius_miles: (prefs?.radius_miles as number) ?? 25,
+    locations: getLocations(prefs),
+    remote_anywhere: getRemoteAnywhere(prefs),
     salary_min: (prefs?.salary_min as number) ?? undefined,
     salary_max: (prefs?.salary_max as number) ?? undefined,
     salary_enabled: (prefs?.salary_enabled as boolean) ?? false,
@@ -125,24 +168,21 @@ function Preferences() {
       const result = preferencesSchema.safeParse(value)
       if (!result.success) return
 
-      // Anything but Remote is scoped to a radius, which needs an origin.
-      if (
-        !isEqual(result.data.work_type, 'remote') &&
-        isEmpty(result.data.preferred_location?.trim())
-      ) {
-        setLocationError('Preferred location is required for hybrid, on-site, and All.')
+      // A row without a city yet is still being filled in — it isn't searchable.
+      const locations = filter(result.data.locations, (loc) => !isEmpty(trim(loc.name)))
+
+      // Something has to be searched: a location, or remote anywhere.
+      if (isEmpty(locations) && !result.data.remote_anywhere) {
+        setLocationError('Add at least one location or turn on remote anywhere.')
         return
       }
       setLocationError(null)
 
       await savePreferences({
         ...result.data,
-        preferred_location: result.data.preferred_location || undefined,
+        locations,
         salary_min: result.data.salary_min ?? null,
         salary_max: result.data.salary_max ?? null,
-        radius_miles: isEqual(result.data.work_type, 'remote')
-          ? undefined
-          : result.data.radius_miles,
       })
     },
   })
@@ -155,91 +195,147 @@ function Preferences() {
       description="Control how EverApply finds and scores jobs for you."
     >
       <div className="flex flex-col gap-8">
-        {/* Work Type */}
+        {/* Locations — each place keeps only the arrangements picked for it */}
+        <Section
+          icon={<MapPin size={14} />}
+          title="Locations"
+          description={`Up to ${MAX_LOCATIONS} places to search, and which work types you'd take in each. A remote job listed in one of these places counts as that place.`}
+        >
+          <form.Field name="locations">
+            {(field) => {
+              const locations = field.state.value
+              const updateLocation = (index: number, patch: Partial<LocationPref>, save = true) => {
+                field.handleChange(map(locations, (loc, i) => (i === index ? { ...loc, ...patch } : loc)))
+                if (save) triggerSave()
+              }
+
+              return (
+                <div className="flex flex-col gap-3">
+                  {map(locations, (loc, index) => (
+                    <div
+                      key={`${index}-${loc.name}`}
+                      className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-4"
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1">
+                          <LocationCombobox
+                            value={loc.name}
+                            onSelect={(name) => updateLocation(index, { name })}
+                            invalid={!isEmpty(locationError) && isEmpty(trim(loc.name))}
+                          />
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remove ${loc.name || 'location'}`}
+                          onClick={() => {
+                            field.handleChange(filter(locations, (_, i) => i !== index))
+                            triggerSave()
+                          }}
+                        >
+                          <X size={14} />
+                        </Button>
+                      </div>
+
+                      <div className="flex flex-col gap-2">
+                        <Label className="text-xs font-medium text-muted-foreground">
+                          Work types
+                        </Label>
+                        <ToggleGroup
+                          multiple
+                          value={loc.work_types}
+                          onValueChange={(val: string[]) => {
+                            // Every location needs at least one work type
+                            if (isEmpty(val)) return
+                            updateLocation(index, { work_types: val as JobArrangement[] })
+                          }}
+                          className="justify-start gap-2"
+                        >
+                          {map(ARRANGEMENTS, (type) => (
+                            <ToggleGroupItem
+                              key={type}
+                              value={type}
+                              className="rounded-lg border border-border px-4 py-2 text-xs font-medium data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
+                            >
+                              {ARRANGEMENT_LABELS[type]}
+                            </ToggleGroupItem>
+                          ))}
+                        </ToggleGroup>
+                      </div>
+
+                      <div className="flex flex-col gap-2">
+                        <Label className="text-xs font-medium text-muted-foreground">
+                          Search radius
+                        </Label>
+                        <div className="flex flex-wrap gap-2">
+                          {RADIUS_OPTIONS.map((r) => (
+                            <Button
+                              key={r}
+                              variant="outline"
+                              size="sm"
+                              onClick={() => updateLocation(index, { radius_miles: r })}
+                              className={isEqual(loc.radius_miles, r) ? 'border-primary bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : ''}
+                            >
+                              {r} mi
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+
+                  {size(locations) < MAX_LOCATIONS && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="self-start"
+                      // Not saved until a city is picked — a blank row isn't searchable
+                      onClick={() => field.handleChange([
+                        ...locations,
+                        { name: '', radius_miles: DEFAULT_RADIUS, work_types: without(ARRANGEMENTS, 'hybrid') },
+                      ])}
+                    >
+                      <Plus size={14} />
+                      Add location
+                    </Button>
+                  )}
+
+                  {locationError && (
+                    <p className="text-xs text-destructive">{locationError}</p>
+                  )}
+                </div>
+              )
+            }}
+          </form.Field>
+        </Section>
+
+        {/* Remote anywhere — nationwide, not tied to any location above */}
         <Section
           icon={<Wifi size={14} />}
-          title="Work type"
-          description="The type of work arrangement you're looking for. All finds remote jobs anywhere, plus hybrid and on-site jobs near you."
+          title="Remote anywhere"
+          description="Also search remote jobs across the whole US. Your locations get most of each search, so this adds a smaller nationwide sample."
         >
-          <form.Field name="work_type">
+          <form.Field name="remote_anywhere">
             {(field) => (
-              <div className="flex flex-col gap-2">
-                <ToggleGroup
-                  value={[field.state.value]}
-                  onValueChange={(val: string[]) => {
-                    const next = val.find((v) => v !== field.state.value)
-                    if (next) { field.handleChange(next as WorkType); triggerSave() }
-                  }}
-                  className="justify-start gap-2"
-                >
-                  {(['remote', 'hybrid', 'onsite', 'all'] as WorkType[]).map((type) => (
-                    <ToggleGroupItem
-                      key={type}
-                      value={type}
-                      className="rounded-lg border border-border px-4 py-2 text-xs font-medium capitalize data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
-                    >
-                      {isEqual(type, 'onsite') ? 'On-site' : type.charAt(0).toUpperCase() + type.slice(1)}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+              <div className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3.5">
+                <div className="flex flex-col gap-0.5">
+                  <span className="text-sm font-medium text-foreground">
+                    Include remote jobs anywhere in the US
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {field.state.value
+                      ? 'Searching remote jobs nationwide'
+                      : 'Only searching your locations'}
+                  </span>
+                </div>
+                <Switch
+                  checked={field.state.value}
+                  onCheckedChange={(val) => { field.handleChange(val); triggerSave() }}
+                />
               </div>
             )}
           </form.Field>
         </Section>
-
-        {/* Location — a remote-only search isn't scoped to a place */}
-        <form.Subscribe selector={(s) => s.values.work_type}>
-          {(workType) =>
-            isEqual(workType, 'remote') ? null : (
-              <Section
-                icon={<MapPin size={14} />}
-                title="Location"
-                description="Your preferred city or region, and how far from it to search."
-              >
-                <form.Field name="preferred_location">
-                  {(field) => (
-                    <div className="flex flex-col gap-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">
-                        Preferred location
-                      </Label>
-                      <LocationCombobox
-                        value={field.state.value ?? ''}
-                        onSelect={(location) => { field.handleChange(location); triggerSave() }}
-                        invalid={!isEmpty(locationError)}
-                      />
-                      {locationError && (
-                        <p className="text-xs text-destructive">{locationError}</p>
-                      )}
-                    </div>
-                  )}
-                </form.Field>
-
-                <form.Field name="radius_miles">
-                  {(field) => (
-                    <div className="flex flex-col gap-2">
-                      <Label className="text-xs font-medium text-muted-foreground">
-                        Search radius
-                      </Label>
-                      <div className="flex flex-wrap gap-2">
-                        {RADIUS_OPTIONS.map((r) => (
-                          <Button
-                            key={r}
-                            variant="outline"
-                            size="sm"
-                            onClick={() => { field.handleChange(r); triggerSave() }}
-                            className={isEqual(field.state.value, r) ? 'border-primary bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : ''}
-                          >
-                            {r} mi
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </form.Field>
-              </Section>
-            )
-          }
-        </form.Subscribe>
 
         {/* Salary */}
         <Section
