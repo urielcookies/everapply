@@ -6,7 +6,7 @@ import { useClerk } from '@clerk/clerk-react'
 import axios from 'axios'
 import { isEqual, map } from 'lodash'
 import { format, parseISO } from 'date-fns'
-import { FileText, Upload, X, Loader2, User, CheckCircle2, ShieldCheck, Clock, Ban, Brain, BarChart2, Pencil, Check, Plus, Search } from 'lucide-react'
+import { FileText, Upload, X, Loader2, User, CheckCircle2, ShieldCheck, Clock, Ban, Brain, BarChart2, Pencil, Check, Plus, Search, Mail } from 'lucide-react'
 import { toast } from 'sonner'
 import { useUserStore } from '#/stores/useUserStore'
 import { everApplyApi } from '#/lib/api'
@@ -376,6 +376,22 @@ function Settings() {
     onError: (_, enabled) => {
       setScrapingEnabled(!enabled)
       toast.error('Failed to update scraping setting')
+    },
+  })
+
+  const [emailAlertsEnabled, setEmailAlertsEnabled] = useState(false)
+
+  useEffect(() => {
+    if (isFetched) setEmailAlertsEnabled(user.email_alerts_enabled ?? false)
+  }, [user.email_alerts_enabled, isFetched])
+
+  const { mutate: toggleEmailAlerts, isPending: isTogglingAlerts } = useMutation({
+    mutationFn: (enabled: boolean) =>
+      everApplyApi('/users/me', getToken, { method: 'PATCH', data: { email_alerts_enabled: enabled } }),
+    onMutate: (enabled) => setEmailAlertsEnabled(enabled),
+    onError: (_, enabled) => {
+      setEmailAlertsEnabled(!enabled)
+      toast.error('Failed to update email alerts')
     },
   })
 
@@ -750,6 +766,31 @@ function Settings() {
               checked={scrapingEnabled}
               disabled={isTogglingScrap}
               onCheckedChange={(val) => toggleScraping(val)}
+            />
+          </div>
+        </Section>
+
+        {/* Email alerts */}
+        <Section
+          icon={<Mail size={14} />}
+          title="Email alerts"
+          description="Get new matches in your inbox after each search, so fresh jobs don't sit unseen. Only matches your dashboard would show, and never the same job twice."
+        >
+          <div className="flex items-center justify-between rounded-xl border border-border bg-muted/30 px-4 py-3.5">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-sm font-medium text-foreground">
+                {emailAlertsEnabled ? 'Email alerts on' : 'Email alerts off'}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {emailAlertsEnabled
+                  ? `New matches are sent to ${user.email} after each search.`
+                  : 'Turn on to get new matches by email after each search.'}
+              </span>
+            </div>
+            <Switch
+              checked={emailAlertsEnabled}
+              disabled={isTogglingAlerts}
+              onCheckedChange={(val) => toggleEmailAlerts(val)}
             />
           </div>
         </Section>

@@ -13,6 +13,7 @@ export interface User {
   trial_expires_at: string | null
   parsed_data: Record<string, unknown> | null
   scraping_enabled: boolean
+  email_alerts_enabled: boolean
 }
 
 interface UserStore {
