@@ -6,7 +6,7 @@ import axios from 'axios'
 import { z } from 'zod'
 import { filter, includes, isEmpty, isEqual, isNil, map, size, trim, without } from 'lodash'
 import { useAuth } from '@clerk/clerk-react'
-import { MapPin, DollarSign, ShieldAlert, Wifi, Target, Plus, X } from 'lucide-react'
+import { MapPin, DollarSign, ShieldAlert, Wifi, Target, Plus, X, Search } from 'lucide-react'
 import { toast } from 'sonner'
 import { useUserStore } from '#/stores/useUserStore'
 import { everApplyApi } from '#/lib/api'
@@ -24,6 +24,13 @@ export const Route = createFileRoute('/_authenticated/preferences')({
 
 type WorkType = 'remote' | 'hybrid' | 'onsite' | 'all'
 type JobArrangement = Exclude<WorkType, 'all'>
+type SearchMode = 'focused' | 'broad'
+
+const SEARCH_MODES: SearchMode[] = ['focused', 'broad']
+const SEARCH_MODE_HINTS: Record<SearchMode, string> = {
+  focused: 'Only searches the job titles on your resume.',
+  broad: 'Also searches a few related titles picked from your resume.',
+}
 
 const ARRANGEMENTS: JobArrangement[] = ['onsite', 'hybrid', 'remote']
 const ARRANGEMENT_LABELS: Record<JobArrangement, string> = {
@@ -61,6 +68,7 @@ type LocationPref = z.infer<typeof locationSchema>
 const preferencesSchema = z.object({
   locations: z.array(locationSchema).max(MAX_LOCATIONS),
   remote_anywhere: z.boolean(),
+  search_mode: z.enum(['focused', 'broad']),
   salary_min: z.number().min(0).optional(),
   salary_max: z.number().min(0).optional(),
   salary_enabled: z.boolean(),
@@ -101,6 +109,7 @@ function getDefaults(prefs: Record<string, unknown> | null): Preferences {
   return {
     locations: getLocations(prefs),
     remote_anywhere: getRemoteAnywhere(prefs),
+    search_mode: (prefs?.search_mode as SearchMode) ?? 'broad',
     salary_min: (prefs?.salary_min as number) ?? undefined,
     salary_max: (prefs?.salary_max as number) ?? undefined,
     salary_enabled: (prefs?.salary_enabled as boolean) ?? false,
@@ -332,6 +341,41 @@ function Preferences() {
                   checked={field.state.value}
                   onCheckedChange={(val) => { field.handleChange(val); triggerSave() }}
                 />
+              </div>
+            )}
+          </form.Field>
+        </Section>
+
+        {/* Search Style */}
+        <Section
+          icon={<Search size={14} />}
+          title="Search style"
+          description="Focused keeps results tight to your titles. Broad casts a wider net — your match score still filters out weak fits."
+        >
+          <form.Field name="search_mode">
+            {(field) => (
+              <div className="flex flex-col gap-2">
+                <ToggleGroup
+                  value={[field.state.value]}
+                  onValueChange={(val: string[]) => {
+                    const next = val.find((v) => v !== field.state.value)
+                    if (next) { field.handleChange(next as SearchMode); triggerSave() }
+                  }}
+                  className="justify-start gap-2"
+                >
+                  {map(SEARCH_MODES, (mode) => (
+                    <ToggleGroupItem
+                      key={mode}
+                      value={mode}
+                      className="rounded-lg border border-border px-4 py-2 text-xs font-medium capitalize aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                    >
+                      {mode}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <p className="text-xs text-muted-foreground">
+                  {SEARCH_MODE_HINTS[field.state.value]}
+                </p>
               </div>
             )}
           </form.Field>
