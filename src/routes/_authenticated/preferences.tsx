@@ -13,7 +13,6 @@ import { everApplyApi } from '#/lib/api'
 import Container from '#/components/Container'
 import { Switch } from '#/components/ui/switch'
 import LocationCombobox from '#/components/LocationCombobox'
-import { Label } from '#/components/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
 import { Button } from '#/components/ui/button'
 import { Slider } from '#/components/ui/slider'
@@ -220,78 +219,66 @@ function Preferences() {
 
               return (
                 <div className="flex flex-col gap-3">
-                  {map(locations, (loc, index) => (
-                    <div
-                      key={`${index}-${loc.name}`}
-                      className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-4"
-                    >
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1">
-                          <LocationCombobox
-                            value={loc.name}
-                            onSelect={(name) => updateLocation(index, { name })}
-                            invalid={!isEmpty(locationError) && isEmpty(trim(loc.name))}
-                          />
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label={`Remove ${loc.name || 'location'}`}
-                          onClick={() => {
-                            field.handleChange(filter(locations, (_, i) => i !== index))
-                            triggerSave()
-                          }}
-                        >
-                          <X size={14} />
-                        </Button>
-                      </div>
-
-                      <div className="flex flex-col gap-2">
-                        <Label className="text-xs font-medium text-muted-foreground">
-                          Work types
-                        </Label>
-                        <ToggleGroup
-                          multiple
-                          value={loc.work_types}
-                          onValueChange={(val: string[]) => {
-                            // Every location needs at least one work type
-                            if (isEmpty(val)) return
-                            updateLocation(index, { work_types: val as JobArrangement[] })
-                          }}
-                          className="justify-start gap-2"
-                        >
-                          {map(ARRANGEMENTS, (type) => (
-                            <ToggleGroupItem
-                              key={type}
-                              value={type}
-                              className="rounded-lg border border-border px-4 py-2 text-xs font-medium aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                  {!isEmpty(locations) && (
+                    <div className="divide-y divide-border rounded-xl border border-border bg-muted/30">
+                      {map(locations, (loc, index) => (
+                        <div key={`${index}-${loc.name}`} className="flex flex-col gap-2 px-3 py-3">
+                          <div className="flex items-center gap-2">
+                            <div className="min-w-0 flex-1">
+                              <LocationCombobox
+                                value={loc.name}
+                                onSelect={(name) => updateLocation(index, { name })}
+                                invalid={!isEmpty(locationError) && isEmpty(trim(loc.name))}
+                              />
+                            </div>
+                            <select
+                              aria-label={`Search radius for ${loc.name || 'this location'}`}
+                              value={loc.radius_miles}
+                              onChange={(e) => updateLocation(index, { radius_miles: Number(e.target.value) })}
+                              className="h-8 shrink-0 rounded-lg border border-input bg-transparent px-2 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&>option]:bg-background"
                             >
-                              {ARRANGEMENT_LABELS[type]}
-                            </ToggleGroupItem>
-                          ))}
-                        </ToggleGroup>
-                      </div>
-
-                      <div className="flex flex-col gap-2">
-                        <Label className="text-xs font-medium text-muted-foreground">
-                          Search radius
-                        </Label>
-                        <div className="flex flex-wrap gap-2">
-                          {RADIUS_OPTIONS.map((r) => (
+                              {map(RADIUS_OPTIONS, (r) => (
+                                <option key={r} value={r}>{r} mi</option>
+                              ))}
+                            </select>
                             <Button
-                              key={r}
-                              variant="outline"
-                              size="sm"
-                              onClick={() => updateLocation(index, { radius_miles: r })}
-                              className={isEqual(loc.radius_miles, r) ? 'border-primary bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary' : ''}
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Remove ${loc.name || 'location'}`}
+                              onClick={() => {
+                                field.handleChange(filter(locations, (_, i) => i !== index))
+                                triggerSave()
+                              }}
                             >
-                              {r} mi
+                              <X size={14} />
                             </Button>
-                          ))}
+                          </div>
+
+                          <ToggleGroup
+                            multiple
+                            aria-label={`Work types for ${loc.name || 'this location'}`}
+                            value={loc.work_types}
+                            onValueChange={(val: string[]) => {
+                              // Every location needs at least one work type
+                              if (isEmpty(val)) return
+                              updateLocation(index, { work_types: val as JobArrangement[] })
+                            }}
+                            className="justify-start gap-1.5"
+                          >
+                            {map(ARRANGEMENTS, (type) => (
+                              <ToggleGroupItem
+                                key={type}
+                                value={type}
+                                className="h-7 rounded-md border border-border px-3 py-1 text-xs font-medium aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                              >
+                                {ARRANGEMENT_LABELS[type]}
+                              </ToggleGroupItem>
+                            ))}
+                          </ToggleGroup>
                         </div>
-                      </div>
+                      ))}
                     </div>
-                  ))}
+                  )}
 
                   {size(locations) < MAX_LOCATIONS && (
                     <Button
