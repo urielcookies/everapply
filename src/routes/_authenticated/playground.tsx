@@ -1,8 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '@clerk/clerk-react'
-import { AlertTriangle, Info, Loader2, Sparkles } from 'lucide-react'
+import { AlertTriangle, Check, Copy, Info, Loader2, MessageSquareText, Sparkles } from 'lucide-react'
+import { isAxiosError } from 'axios'
+import { isEmpty, map } from 'lodash'
 import { motion } from 'motion/react'
 import { toast } from 'sonner'
 import { useUserStore } from '#/stores/useUserStore'
@@ -23,6 +25,11 @@ interface UsageData {
   used: number
   limit: number
   remaining: number
+}
+
+interface ApplicationAnswer {
+  question: string
+  answer: string
 }
 
 /* ─── Trial expired state ────────────────────────────────────────────────── */
@@ -70,6 +77,110 @@ function UsageIndicator({ used, limit, remaining }: UsageData) {
       {depleted && (
         <p className="text-xs text-destructive">Daily limit reached — resets at midnight MT</p>
       )}
+    </div>
+  )
+}
+
+/* ─── Application answers ────────────────────────────────────────────────── */
+
+function AnswerCard({ question, answer }: ApplicationAnswer) {
+  const [copied, setCopied] = useState(false)
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(answer)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch {
+      toast.error('Could not copy — select the text instead')
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-card px-4 py-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <p className="text-xs font-medium text-muted-foreground">{question}</p>
+        <Button variant="outline" size="sm" className="shrink-0 gap-1.5" onClick={handleCopy}>
+          {copied ? <Check size={12} /> : <Copy size={12} />}
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      <p className="text-sm leading-relaxed text-foreground">{answer}</p>
+    </div>
+  )
+}
+
+function ApplicationAnswers() {
+  const { getToken } = useAuth()
+  const [pageText, setPageText] = useState('')
+
+  const { mutate: generateAnswers, data: answers, isPending, error, reset } = useMutation({
+    mutationFn: (text: string) =>
+      everApplyApi<{ answers: ApplicationAnswer[] }>('/resumes/answers', getToken, {
+        method: 'POST',
+        data: { page_text: text },
+      }).then((res) => res.answers),
+  })
+
+  const errorMessage = error
+    ? (isAxiosError(error) && error.response?.data?.detail) || 'Something went wrong. Please try again.'
+    : null
+
+  return (
+    <div className="flex flex-col gap-4 border-t border-border pt-6">
+      <div className="flex items-start gap-2.5">
+        <MessageSquareText size={16} className="mt-0.5 shrink-0 text-primary" />
+        <div className="flex flex-col gap-0.5">
+          <p className="text-sm font-semibold text-foreground">Application questions</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            On the application page, select all (⌘A), copy and paste it here. The job description and
+            written questions are picked out for you, and each answer comes from your resume.
+          </p>
+        </div>
+      </div>
+
+      <textarea
+        value={pageText}
+        onChange={(e) => {
+          setPageText(e.target.value)
+          if (error) reset()
+        }}
+        placeholder="Paste the whole application page, or just the questions…"
+        rows={8}
+        className="w-full resize-none rounded-lg border border-border bg-card px-4 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+        disabled={isPending}
+      />
+
+      {errorMessage && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-destructive/20 bg-destructive/5 px-4 py-3">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0 text-destructive" />
+          <p className="text-sm text-destructive">{errorMessage}</p>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between">
+        <p className="text-xs text-muted-foreground">Skim each answer before pasting it in.</p>
+        <Button
+          onClick={() => generateAnswers(pageText)}
+          disabled={isPending || !pageText.trim()}
+          className="gap-2"
+        >
+          {isPending
+            ? <><Loader2 size={14} className="animate-spin" />Answering…</>
+            : <><Sparkles size={14} />Answer Questions</>
+          }
+        </Button>
+      </div>
+
+      {answers && isEmpty(answers) && (
+        <p className="text-sm text-muted-foreground">
+          No written questions found. Name, contact, yes/no and survey fields are skipped.
+        </p>
+      )}
+
+      {map(answers, (a) => (
+        <AnswerCard key={a.question} question={a.question} answer={a.answer} />
+      ))}
     </div>
   )
 }
@@ -243,6 +354,8 @@ function Playground() {
             }
           </Button>
         </div>
+
+        <ApplicationAnswers />
 
       </div>
     </Container>
