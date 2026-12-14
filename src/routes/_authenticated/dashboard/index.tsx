@@ -32,6 +32,7 @@ interface Job {
   company: string
   location: string
   remote_type: RemoteType
+  source: string | null
   source_url: string
   posted_at: string
   description: string | null
@@ -99,6 +100,16 @@ function jobSalaryText(job: Job): string {
     return `${formatSalary(job.salary_min)} – ${formatSalary(job.salary_max)}`
   if (job.salary_min != null) return `${formatSalary(job.salary_min)}+`
   return `Up to ${formatSalary(job.salary_max!)}`
+}
+
+const SOURCE_LABELS: Record<string, string> = {
+  indeed: 'Indeed',
+  linkedin: 'LinkedIn',
+}
+
+// The board a job was scraped from — falls back to "Source" for anything unlabeled
+function sourceLabel(source: string | null): string {
+  return SOURCE_LABELS[source ?? ''] ?? 'Source'
 }
 
 function RemoteBadge({ type }: { type: RemoteType }) {
@@ -442,7 +453,7 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
             rel="noopener noreferrer"
             className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-primary whitespace-nowrap"
           >
-            Source
+            {sourceLabel(match.job.source)}
             <ExternalLink size={10} />
           </a>
           {match.job.description && (
