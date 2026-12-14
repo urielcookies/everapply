@@ -628,7 +628,7 @@ function Settings() {
                             <button
                               type="button"
                               onClick={() => removeTitle(title)}
-                              className="ml-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+                              className="ml-0.5 text-muted-foreground transition-colors hover:text-destructive"
                             >
                               <X size={10} />
                             </button>
@@ -682,7 +682,7 @@ function Settings() {
                               type="button"
                               aria-label={`Remove ${title}`}
                               onClick={() => removeRelated(title)}
-                              className="ml-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+                              className="ml-0.5 text-muted-foreground transition-colors hover:text-destructive"
                             >
                               <X size={10} />
                             </button>
@@ -744,7 +744,7 @@ function Settings() {
                             <button
                               type="button"
                               onClick={() => removeSkill(skill)}
-                              className="ml-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+                              className="ml-0.5 text-muted-foreground transition-colors hover:text-destructive"
                             >
                               <X size={10} />
                             </button>
