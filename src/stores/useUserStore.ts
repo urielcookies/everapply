@@ -14,6 +14,7 @@ export interface User {
   parsed_data: Record<string, unknown> | null
   scraping_enabled: boolean
   email_alerts_enabled: boolean
+  search_terms: string[]
 }
 
 interface UserStore {

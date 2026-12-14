@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useAuth } from '@clerk/clerk-react'
 import { useClerk } from '@clerk/clerk-react'
 import axios from 'axios'
-import { isEqual, map } from 'lodash'
+import { isEmpty, isEqual, join, map } from 'lodash'
 import { format, parseISO } from 'date-fns'
 import { FileText, Upload, X, Loader2, User, CheckCircle2, ShieldCheck, Clock, Ban, Brain, BarChart2, Pencil, Check, Plus, Search, Mail } from 'lucide-react'
 import { toast } from 'sonner'
@@ -29,6 +29,7 @@ interface ParsedData {
   seniority: 'junior' | 'mid' | 'senior'
   years_exp: number
   summary: string
+  related_titles?: string[]
 }
 
 interface UsageData {
@@ -350,8 +351,11 @@ function Settings() {
   const [draftSummary, setDraftSummary] = useState('')
   const [skillInput, setSkillInput] = useState('')
   const [titleInput, setTitleInput] = useState('')
+  const [draftRelated, setDraftRelated] = useState<string[]>([])
+  const [relatedInput, setRelatedInput] = useState('')
   const skillInputRef = useRef<HTMLInputElement>(null)
   const titleInputRef = useRef<HTMLInputElement>(null)
+  const relatedInputRef = useRef<HTMLInputElement>(null)
 
   const { data: matchAtsUsage } = useQuery({
     queryKey: ['match-ats-usage'],
@@ -396,7 +400,7 @@ function Settings() {
   })
 
   const { mutate: updateParsedData, isPending: isSavingInsights } = useMutation({
-    mutationFn: (data: { skills?: string[]; seniority?: string; years_exp?: number; titles?: string[]; summary?: string }) =>
+    mutationFn: (data: { skills?: string[]; seniority?: string; years_exp?: number; titles?: string[]; summary?: string; related_titles?: string[] }) =>
       everApplyApi('/users/me/parsed-data', getToken, { method: 'PATCH', data }),
     onSuccess: async () => {
       await fetchUser(getToken)
@@ -412,8 +416,10 @@ function Settings() {
     setDraftYearsExp(parsed.years_exp)
     setDraftTitles([...parsed.titles])
     setDraftSummary(parsed.summary)
+    setDraftRelated([...(parsed.related_titles ?? [])])
     setSkillInput('')
     setTitleInput('')
+    setRelatedInput('')
     setIsEditingInsights(true)
   }
 
@@ -441,6 +447,19 @@ function Settings() {
 
   function removeTitle(title: string) {
     setDraftTitles(draftTitles.filter((t) => t !== title))
+  }
+
+  function addRelated() {
+    const trimmed = relatedInput.trim()
+    if (trimmed && !draftRelated.includes(trimmed)) {
+      setDraftRelated([...draftRelated, trimmed])
+    }
+    setRelatedInput('')
+    relatedInputRef.current?.focus()
+  }
+
+  function removeRelated(title: string) {
+    setDraftRelated(draftRelated.filter((t) => t !== title))
   }
 
   if (isLoading || !isFetched) return <SettingsSkeleton />
@@ -533,7 +552,7 @@ function Settings() {
                         size="sm"
                         className="gap-1.5"
                         disabled={isSavingInsights}
-                        onClick={() => updateParsedData({ skills: draftSkills, seniority: draftSeniority, years_exp: draftYearsExp, titles: draftTitles, summary: draftSummary })}
+                        onClick={() => updateParsedData({ skills: draftSkills, seniority: draftSeniority, years_exp: draftYearsExp, titles: draftTitles, summary: draftSummary, related_titles: draftRelated })}
                       >
                         {isSavingInsights ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
                         Save
@@ -645,6 +664,69 @@ function Settings() {
                       ))
                     )}
                   </div>
+                </div>
+
+                {/* Related titles — searched on top of the resume titles in Broad mode */}
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">Related titles (Broad search)</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {isEditingInsights ? (
+                      <>
+                        {map(draftRelated, (title) => (
+                          <span
+                            key={title}
+                            className="group inline-flex items-center gap-1 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground"
+                          >
+                            {title}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${title}`}
+                              onClick={() => removeRelated(title)}
+                              className="ml-0.5 opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
+                            >
+                              <X size={10} />
+                            </button>
+                          </span>
+                        ))}
+                        <div className="flex items-center gap-1">
+                          <input
+                            ref={relatedInputRef}
+                            type="text"
+                            value={relatedInput}
+                            onChange={(e) => setRelatedInput(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addRelated() } }}
+                            placeholder="Add title…"
+                            className="h-7 rounded-md border border-dashed border-border bg-transparent px-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Add related title"
+                            onClick={addRelated}
+                            className="flex size-7 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      </>
+                    ) : isEmpty(parsed.related_titles) ? (
+                      <span className="text-xs text-muted-foreground">Picked from your resume on the next search.</span>
+                    ) : (
+                      map(parsed.related_titles, (title) => (
+                        <span
+                          key={title}
+                          className="rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground"
+                        >
+                          {title}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                  {!isEditingInsights && !isEmpty(user.search_terms) && (
+                    <p className="text-xs text-muted-foreground">
+                      Searching: <span className="font-medium text-foreground">{join(user.search_terms, ' · ')}</span>
+                      {' '}— up to 3, and a title another one already covers is skipped.
+                    </p>
+                  )}
                 </div>
 
                 {/* Skills */}
