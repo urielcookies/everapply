@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@clerk/clerk-react'
 import { motion, AnimatePresence } from 'motion/react'
-import { Bookmark, Send, X, ExternalLink, Briefcase, AlertTriangle, Sparkles, FileText, Loader2, RotateCcw, SlidersHorizontal, LayoutList, Columns2, Grid3x3, DollarSign } from 'lucide-react'
+import { Bookmark, Send, X, ExternalLink, Briefcase, AlertTriangle, Sparkles, FileText, Loader2, RotateCcw, SlidersHorizontal, LayoutList, Columns2, Grid3x3, DollarSign, ChevronDown } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog'
 import PdfViewerModal from '#/components/PdfViewerModal'
@@ -189,6 +189,17 @@ function FilterChips({ label, value, options, onChange }: {
       </ToggleGroup>
     </div>
   )
+}
+
+// Whether the dashboard's filter card is collapsed, remembered per browser
+const FILTERS_COLLAPSED_KEY = 'everapply.dashboard.filtersCollapsed'
+
+function readFiltersCollapsed(): boolean {
+  try {
+    return isEqual(localStorage.getItem(FILTERS_COLLAPSED_KEY), 'true')
+  } catch {
+    return false
+  }
 }
 
 // One easing for cards entering, leaving and sliding into new spots when filters change
@@ -699,6 +710,7 @@ function Dashboard() {
   const [generatingMatchId, setGeneratingMatchId] = useState<string | null>(null)
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
   const [sizeFilter, setSizeFilter] = useState<string>(ALL)
+  const [filtersCollapsed, setFiltersCollapsed] = useState<boolean>(readFiltersCollapsed)
 
   useEffect(() => {
     if (!user.resume_url) {
@@ -781,6 +793,16 @@ function Dashboard() {
     })
   }
 
+  const handleFiltersCollapsedChange = (collapsed: boolean) => {
+    setFiltersCollapsed(collapsed)
+    // Storage can be blocked (private window, cleared site data) — the toggle still works
+    try {
+      localStorage.setItem(FILTERS_COLLAPSED_KEY, String(collapsed))
+    } catch {
+      // keep the in-memory state only
+    }
+  }
+
   const handleVisit = (jobId: string) => {
     setLastVisitedJobId(jobId)
   }
@@ -825,6 +847,8 @@ function Dashboard() {
   const jobSizeKey = (job: Job) => job.company_size ?? UNKNOWN_SIZE
   const showSizeFilter = some(matches, (m) => m.job.company_size != null)
   const sizeFilterActive = showSizeFilter && !isEqual(sizeFilter, ALL)
+  // Shown on the collapsed filter card so a hidden filter isn't a mystery
+  const activeFilterCount = compact([minScore > 0, salaryFilterActive, locationFilterActive, sizeFilterActive]).length
 
   const passesScoreAndSalary = (m: Match) => {
     if (m.score < minScore) return false
@@ -883,9 +907,25 @@ function Dashboard() {
       {/* Filters */}
       {!isLoading && !isError && !isEmpty(matches) && (
         <div className="mb-5 rounded-xl border border-border bg-card">
-          <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border">
-            <SlidersHorizontal size={13} className="shrink-0 text-muted-foreground" />
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Filters</span>
+          <div className="flex items-center gap-3 px-4 py-2.5">
+            <button
+              type="button"
+              onClick={() => handleFiltersCollapsedChange(!filtersCollapsed)}
+              aria-expanded={!filtersCollapsed}
+              className="flex items-center gap-3 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <SlidersHorizontal size={13} className="shrink-0" />
+              <span className="text-xs font-semibold uppercase tracking-wider">Filters</span>
+              {filtersCollapsed && activeFilterCount > 0 && (
+                <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[0.625rem] font-semibold text-primary">
+                  {activeFilterCount} active
+                </span>
+              )}
+              <ChevronDown
+                size={14}
+                className={`shrink-0 transition-transform duration-200 ${filtersCollapsed ? '-rotate-90' : ''}`}
+              />
+            </button>
             <div className="ml-auto hidden shrink-0 items-center gap-1 lg:flex">
               {([
                 { col: 1 as const, icon: <LayoutList size={14} />, requiresXl: false },
@@ -904,109 +944,122 @@ function Dashboard() {
               ))}
             </div>
           </div>
-          <div className="flex flex-col divide-y divide-border sm:flex-row sm:divide-x sm:divide-y-0">
-            {/* Match score */}
-            <div className="flex flex-1 items-center gap-3 px-4 py-3">
-              <div className="flex flex-1 flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Min. match score</span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-foreground">{minScore}%</span>
-                    {minScore > 0 && (
-                      <button
-                        onClick={() => handleMinScoreChange(0)}
-                        className="text-[0.625rem] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <Slider
-                  value={[minScore]}
-                  min={0}
-                  max={100}
-                  step={5}
-                  onValueChange={(val) => handleMinScoreChange(typeof val === 'number' ? val : val[0])}
-                  onValueCommitted={(val) => handleMinScoreCommit(typeof val === 'number' ? val : val[0])}
-                />
-              </div>
-            </div>
-            {/* Salary range */}
-            {hasSalaryData && (
-              <div className="flex flex-1 flex-col gap-2 px-4 py-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleSalaryEnabledChange(!salaryEnabled)}
-                      className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${salaryEnabled ? 'text-foreground' : 'text-muted-foreground'}`}
-                    >
-                      <DollarSign size={12} />
-                      Salary range
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {salaryEnabled && (
-                      <span className="font-mono text-xs font-semibold text-foreground">{salaryRangeLabel(salaryRange)}</span>
-                    )}
-                    {salaryEnabled && salaryFilterActive && (
-                      <button
-                        onClick={() => handleSalaryRangeChange([0, SALARY_MAX])}
-                        className="text-[0.625rem] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
-                      >
-                        Reset
-                      </button>
-                    )}
-                    <Switch
-                      checked={salaryEnabled}
-                      onCheckedChange={handleSalaryEnabledChange}
+          <AnimatePresence initial={false}>
+            {!filtersCollapsed && (
+              <motion.div
+                key="filter-body"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={CARD_TRANSITION}
+                className="overflow-hidden border-t border-border"
+              >
+              <div className="flex flex-col divide-y divide-border sm:flex-row sm:divide-x sm:divide-y-0">
+                {/* Match score */}
+                <div className="flex flex-1 items-center gap-3 px-4 py-3">
+                  <div className="flex flex-1 flex-col gap-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">Min. match score</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-foreground">{minScore}%</span>
+                        {minScore > 0 && (
+                          <button
+                            onClick={() => handleMinScoreChange(0)}
+                            className="text-[0.625rem] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <Slider
+                      value={[minScore]}
+                      min={0}
+                      max={100}
+                      step={5}
+                      onValueChange={(val) => handleMinScoreChange(typeof val === 'number' ? val : val[0])}
+                      onValueCommitted={(val) => handleMinScoreCommit(typeof val === 'number' ? val : val[0])}
                     />
                   </div>
                 </div>
-                {salaryEnabled && (
-                  <Slider
-                    value={salaryRange}
-                    min={0}
-                    max={SALARY_MAX}
-                    step={5000}
-                    onValueChange={(val) => handleSalaryRangeChange(val as [number, number])}
-                    onValueCommitted={(val) => handleSalaryRangeCommit(val as [number, number])}
-                  />
+                {/* Salary range */}
+                {hasSalaryData && (
+                  <div className="flex flex-1 flex-col gap-2 px-4 py-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => handleSalaryEnabledChange(!salaryEnabled)}
+                          className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${salaryEnabled ? 'text-foreground' : 'text-muted-foreground'}`}
+                        >
+                          <DollarSign size={12} />
+                          Salary range
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {salaryEnabled && (
+                          <span className="font-mono text-xs font-semibold text-foreground">{salaryRangeLabel(salaryRange)}</span>
+                        )}
+                        {salaryEnabled && salaryFilterActive && (
+                          <button
+                            onClick={() => handleSalaryRangeChange([0, SALARY_MAX])}
+                            className="text-[0.625rem] text-muted-foreground/60 hover:text-muted-foreground transition-colors"
+                          >
+                            Reset
+                          </button>
+                        )}
+                        <Switch
+                          checked={salaryEnabled}
+                          onCheckedChange={handleSalaryEnabledChange}
+                        />
+                      </div>
+                    </div>
+                    {salaryEnabled && (
+                      <Slider
+                        value={salaryRange}
+                        min={0}
+                        max={SALARY_MAX}
+                        step={5000}
+                        onValueChange={(val) => handleSalaryRangeChange(val as [number, number])}
+                        onValueCommitted={(val) => handleSalaryRangeCommit(val as [number, number])}
+                      />
+                    )}
+                  </div>
                 )}
               </div>
+              {/* Location */}
+              {showLocationFilter && (
+                <FilterChips
+                  label="Location"
+                  value={locationFilter}
+                  onChange={setLocationFilter}
+                  options={[
+                    { value: ALL, label: 'All', count: locationPool.length },
+                    ...map(locationOptions, ({ state, label }) => ({ value: state, label, count: locationCounts[state] ?? 0 })),
+                    { value: ANYWHERE, label: 'Remote / anywhere', count: locationCounts[ANYWHERE] ?? 0 },
+                  ]}
+                />
+              )}
+              {/* Company size */}
+              {showSizeFilter && (
+                <FilterChips
+                  label="Company size"
+                  value={sizeFilter}
+                  onChange={setSizeFilter}
+                  options={[
+                    { value: ALL, label: 'All', count: sizePool.length },
+                    { value: 'small', label: 'Small', count: sizeCounts.small ?? 0 },
+                    { value: 'mid', label: 'Mid-size', count: sizeCounts.mid ?? 0 },
+                    { value: 'large', label: 'Large', count: sizeCounts.large ?? 0 },
+                    // Hidden when empty, unless it's the one selected
+                    ...(sizeCounts[UNKNOWN_SIZE] || isEqual(sizeFilter, UNKNOWN_SIZE)
+                      ? [{ value: UNKNOWN_SIZE, label: 'Unknown', count: sizeCounts[UNKNOWN_SIZE] ?? 0 }]
+                      : []),
+                  ]}
+                />
+              )}
+              </motion.div>
             )}
-          </div>
-          {/* Location */}
-          {showLocationFilter && (
-            <FilterChips
-              label="Location"
-              value={locationFilter}
-              onChange={setLocationFilter}
-              options={[
-                { value: ALL, label: 'All', count: locationPool.length },
-                ...map(locationOptions, ({ state, label }) => ({ value: state, label, count: locationCounts[state] ?? 0 })),
-                { value: ANYWHERE, label: 'Remote / anywhere', count: locationCounts[ANYWHERE] ?? 0 },
-              ]}
-            />
-          )}
-          {/* Company size */}
-          {showSizeFilter && (
-            <FilterChips
-              label="Company size"
-              value={sizeFilter}
-              onChange={setSizeFilter}
-              options={[
-                { value: ALL, label: 'All', count: sizePool.length },
-                { value: 'small', label: 'Small', count: sizeCounts.small ?? 0 },
-                { value: 'mid', label: 'Mid-size', count: sizeCounts.mid ?? 0 },
-                { value: 'large', label: 'Large', count: sizeCounts.large ?? 0 },
-                // Hidden when empty, unless it's the one selected
-                ...(sizeCounts[UNKNOWN_SIZE] || isEqual(sizeFilter, UNKNOWN_SIZE)
-                  ? [{ value: UNKNOWN_SIZE, label: 'Unknown', count: sizeCounts[UNKNOWN_SIZE] ?? 0 }]
-                  : []),
-              ]}
-            />
-          )}
+          </AnimatePresence>
         </div>
       )}
 
