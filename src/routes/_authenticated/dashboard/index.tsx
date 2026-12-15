@@ -131,6 +131,8 @@ const US_STATES: Record<string, string> = {
 // The "All" value of the location and size filters, and the location filter's catch-all
 const ALL = 'all'
 const ANYWHERE = 'anywhere'
+// The size filter's value for jobs the board gave no company size for
+const UNKNOWN_SIZE = 'unknown'
 
 // The two-letter state of a place — "Albuquerque, New Mexico" and "Rio Rancho, NM" both give
 // "NM". Jobs don't record which saved search found them, so the filter goes by state: a 50 mi
@@ -809,19 +811,17 @@ function Dashboard() {
     const state = stateCode(job.location ?? '')
     return state && includes(savedStates, state) ? state : ANYWHERE
   }
-  const locationCounts = countBy(matches, (m) => jobLocationKey(m.job))
   const showLocationFilter = locationOptions.length > 1
   const locationFilterActive = showLocationFilter && !isEqual(locationFilter, ALL)
 
-  // Only shown once some matches carry a size — jobs without one drop out while filtering
-  const sizeCounts = countBy(matches, (m) => m.job.company_size)
+  // Only shown once some matches carry a size. Jobs the board gave no size for get their own
+  // "Unknown" chip, so the size counts always add up to All
+  const jobSizeKey = (job: Job) => job.company_size ?? UNKNOWN_SIZE
   const showSizeFilter = some(matches, (m) => m.job.company_size != null)
   const sizeFilterActive = showSizeFilter && !isEqual(sizeFilter, ALL)
 
-  const filteredMatches = filter(matches, (m) => {
+  const passesScoreAndSalary = (m: Match) => {
     if (m.score < minScore) return false
-    if (locationFilterActive && !isEqual(jobLocationKey(m.job), locationFilter)) return false
-    if (sizeFilterActive && !isEqual(m.job.company_size, sizeFilter)) return false
     // The job's whole range has to fit inside the filter — a posting that can
     // pay above the ceiling is out, even if part of its range is in range.
     if (salaryFilterActive) {
@@ -830,7 +830,18 @@ function Dashboard() {
       if (salary_max != null && salary_max > salaryRange[1]) return false
     }
     return true
-  })
+  }
+  const passesLocation = (m: Match) => !locationFilterActive || isEqual(jobLocationKey(m.job), locationFilter)
+  const passesSize = (m: Match) => !sizeFilterActive || isEqual(jobSizeKey(m.job), sizeFilter)
+
+  // Each chip row counts the matches the other filters leave, so picking a location
+  // updates the size counts and the other way around
+  const locationPool = filter(matches, (m) => passesScoreAndSalary(m) && passesSize(m))
+  const locationCounts = countBy(locationPool, (m) => jobLocationKey(m.job))
+  const sizePool = filter(matches, (m) => passesScoreAndSalary(m) && passesLocation(m))
+  const sizeCounts = countBy(sizePool, (m) => jobSizeKey(m.job))
+
+  const filteredMatches = filter(matches, (m) => passesScoreAndSalary(m) && passesLocation(m) && passesSize(m))
 
   const gridClass: Record<1 | 2 | 3, string> = {
     1: 'flex flex-col gap-3',
@@ -966,7 +977,7 @@ function Dashboard() {
               value={locationFilter}
               onChange={setLocationFilter}
               options={[
-                { value: ALL, label: 'All', count: matches!.length },
+                { value: ALL, label: 'All', count: locationPool.length },
                 ...map(locationOptions, ({ state, label }) => ({ value: state, label, count: locationCounts[state] ?? 0 })),
                 { value: ANYWHERE, label: 'Remote / anywhere', count: locationCounts[ANYWHERE] ?? 0 },
               ]}
@@ -979,10 +990,14 @@ function Dashboard() {
               value={sizeFilter}
               onChange={setSizeFilter}
               options={[
-                { value: ALL, label: 'All', count: matches!.length },
+                { value: ALL, label: 'All', count: sizePool.length },
                 { value: 'small', label: 'Small', count: sizeCounts.small ?? 0 },
                 { value: 'mid', label: 'Mid-size', count: sizeCounts.mid ?? 0 },
                 { value: 'large', label: 'Large', count: sizeCounts.large ?? 0 },
+                // Hidden when empty, unless it's the one selected
+                ...(sizeCounts[UNKNOWN_SIZE] || isEqual(sizeFilter, UNKNOWN_SIZE)
+                  ? [{ value: UNKNOWN_SIZE, label: 'Unknown', count: sizeCounts[UNKNOWN_SIZE] ?? 0 }]
+                  : []),
               ]}
             />
           )}
