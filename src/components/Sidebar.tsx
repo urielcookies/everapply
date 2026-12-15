@@ -5,7 +5,7 @@ import { useUserStore } from '#/stores/useUserStore'
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/targeted-resume', label: 'Targeted Resume', icon: FileOutput },
+  { to: '/targeted-resume', label: 'Apply Kit', icon: FileOutput },
   { to: '/playground', label: 'Playground', icon: FlaskConical },
   { to: '/preferences', label: 'Preferences', icon: SlidersHorizontal },
   { to: '/settings', label: 'Settings', icon: Settings },
