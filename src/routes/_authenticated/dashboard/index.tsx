@@ -8,7 +8,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog'
 import PdfViewerModal from '#/components/PdfViewerModal'
 import { formatDistanceToNow } from 'date-fns'
-import { filter, isEmpty, isEqual, map, times } from 'lodash'
+import { compact, countBy, filter, includes, isEmpty, isEqual, last, map, split, times, trim, uniqBy } from 'lodash'
 import { toast } from 'sonner'
 import axios from 'axios'
 import { useUserStore } from '#/stores/useUserStore'
@@ -17,6 +17,7 @@ import { Skeleton } from '#/components/ui/skeleton'
 import { Button } from '#/components/ui/button'
 import { Slider } from '#/components/ui/slider'
 import { Switch } from '#/components/ui/switch'
+import { ToggleGroup, ToggleGroupItem } from '#/components/ui/toggle-group'
 import Container from '#/components/Container'
 
 export const Route = createFileRoute('/_authenticated/dashboard/')({
@@ -110,6 +111,31 @@ const SOURCE_LABELS: Record<string, string> = {
 // The board a job was scraped from — falls back to "Source" for anything unlabeled
 function sourceLabel(source: string | null): string {
   return SOURCE_LABELS[source ?? ''] ?? 'Source'
+}
+
+const US_STATES: Record<string, string> = {
+  Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO',
+  Connecticut: 'CT', Delaware: 'DE', 'District of Columbia': 'DC', Florida: 'FL', Georgia: 'GA',
+  Hawaii: 'HI', Idaho: 'ID', Illinois: 'IL', Indiana: 'IN', Iowa: 'IA', Kansas: 'KS', Kentucky: 'KY',
+  Louisiana: 'LA', Maine: 'ME', Maryland: 'MD', Massachusetts: 'MA', Michigan: 'MI', Minnesota: 'MN',
+  Mississippi: 'MS', Missouri: 'MO', Montana: 'MT', Nebraska: 'NE', Nevada: 'NV', 'New Hampshire': 'NH',
+  'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC', 'North Dakota': 'ND',
+  Ohio: 'OH', Oklahoma: 'OK', Oregon: 'OR', Pennsylvania: 'PA', 'Rhode Island': 'RI',
+  'South Carolina': 'SC', 'South Dakota': 'SD', Tennessee: 'TN', Texas: 'TX', Utah: 'UT', Vermont: 'VT',
+  Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY',
+}
+
+// Location filter values besides a state code
+const ALL_LOCATIONS = 'all'
+const ANYWHERE = 'anywhere'
+
+// The two-letter state of a place — "Albuquerque, New Mexico" and "Rio Rancho, NM" both give
+// "NM". Jobs don't record which saved search found them, so the filter goes by state: a 50 mi
+// radius pulls in cities that don't share the saved location's name.
+function stateCode(place: string): string | null {
+  const part = trim(last(split(place, ',')))
+  if (/^[A-Z]{2}$/.test(part)) return part
+  return US_STATES[part] ?? null
 }
 
 function RemoteBadge({ type }: { type: RemoteType }) {
@@ -598,6 +624,7 @@ function Dashboard() {
     (user.preferences?.salary_max as number) ?? SALARY_MAX,
   ])
   const [generatingMatchId, setGeneratingMatchId] = useState<string | null>(null)
+  const [locationFilter, setLocationFilter] = useState<string>(ALL_LOCATIONS)
 
   useEffect(() => {
     if (!user.resume_url) {
@@ -699,8 +726,30 @@ function Dashboard() {
   const salaryFilterActive = salaryEnabled && (salaryRange[0] > 0 || salaryRange[1] < SALARY_MAX)
   const hasSalaryData = matches?.some((m) => m.job.salary_min != null || m.job.salary_max != null) ?? false
 
+  // One option per saved location, keyed by its state; two saved places in the same state
+  // would show the same jobs, so only the first is kept
+  const savedLocations = (user.preferences?.locations as { name: string }[] | undefined) ?? []
+  const locationOptions = uniqBy(
+    compact(map(savedLocations, ({ name }) => {
+      const state = stateCode(name)
+      return state ? { state, label: trim(split(name, ',')[0]) } : null
+    })),
+    'state',
+  )
+  const savedStates = map(locationOptions, 'state')
+  // Jobs outside every saved state (listed as "United States", "Remote", or a remote job's
+  // home city) go under "Remote / anywhere"
+  const jobLocationKey = (job: Job) => {
+    const state = stateCode(job.location ?? '')
+    return state && includes(savedStates, state) ? state : ANYWHERE
+  }
+  const locationCounts = countBy(matches, (m) => jobLocationKey(m.job))
+  const showLocationFilter = locationOptions.length > 1
+  const locationFilterActive = showLocationFilter && !isEqual(locationFilter, ALL_LOCATIONS)
+
   const filteredMatches = filter(matches, (m) => {
     if (m.score < minScore) return false
+    if (locationFilterActive && !isEqual(jobLocationKey(m.job), locationFilter)) return false
     // The job's whole range has to fit inside the filter — a posting that can
     // pay above the ceiling is out, even if part of its range is in range.
     if (salaryFilterActive) {
@@ -735,7 +784,7 @@ function Dashboard() {
             {tab.label}
             {isEqual(activeTab, tab.value) && !isEmpty(matches) && (
               <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[0.625rem] font-semibold text-muted-foreground">
-                {(minScore > 0 || salaryFilterActive) ? `${filteredMatches.length}/${matches!.length}` : matches!.length}
+                {(minScore > 0 || salaryFilterActive || locationFilterActive) ?`${filteredMatches.length}/${matches!.length}` : matches!.length}
               </span>
             )}
           </Button>
@@ -838,6 +887,36 @@ function Dashboard() {
               </div>
             )}
           </div>
+          {/* Location */}
+          {showLocationFilter && (
+            <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">Location</span>
+              <ToggleGroup
+                aria-label="Filter by location"
+                value={[locationFilter]}
+                onValueChange={(val: string[]) => setLocationFilter(val[0] ?? ALL_LOCATIONS)}
+                className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-fit sm:flex-wrap sm:justify-start"
+              >
+                {map(
+                  [
+                    { value: ALL_LOCATIONS, label: 'All', count: matches!.length },
+                    ...map(locationOptions, ({ state, label }) => ({ value: state, label, count: locationCounts[state] ?? 0 })),
+                    { value: ANYWHERE, label: 'Remote / anywhere', count: locationCounts[ANYWHERE] ?? 0 },
+                  ],
+                  ({ value, label, count }) => (
+                    <ToggleGroupItem
+                      key={value}
+                      value={value}
+                      className="h-7 justify-between rounded-md border border-border px-3 py-1 text-xs font-medium odd:last:col-span-2 sm:justify-center aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                    >
+                      {label}
+                      <span className="ml-1.5 font-mono text-[0.625rem] opacity-70">{count}</span>
+                    </ToggleGroupItem>
+                  ),
+                )}
+              </ToggleGroup>
+            </div>
+          )}
         </div>
       )}
 
@@ -864,8 +943,12 @@ function Dashboard() {
             <SlidersHorizontal size={24} className="text-muted-foreground" />
           </div>
           <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-semibold text-foreground">No matches above {minScore}</p>
-            <p className="text-xs text-muted-foreground">Lower the score filter to see more results.</p>
+            <p className="text-sm font-semibold text-foreground">
+              {locationFilterActive ? 'No matches in this location' : `No matches above ${minScore}`}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {locationFilterActive ? 'Pick another location or lower the score filter.' : 'Lower the score filter to see more results.'}
+            </p>
           </div>
         </motion.div>
       ) : (
