@@ -191,6 +191,9 @@ function FilterChips({ label, value, options, onChange }: {
   )
 }
 
+// One easing for cards entering, leaving and sliding into new spots when filters change
+const CARD_TRANSITION = { duration: 0.28, ease: [0.22, 1, 0.36, 1] } as const
+
 function RemoteBadge({ type }: { type: RemoteType }) {
   return (
     <span
@@ -463,13 +466,16 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
 
   return (
     <motion.div
-      layout
+      // Position only: animating size too squashes the text while a card's height changes
+      layout="position"
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6, scale: 0.98 }}
-      transition={{ duration: 0.2 }}
+      transition={CARD_TRANSITION}
       data-visited-card={isVisited ? 'true' : undefined}
-      className={`@container group relative flex h-full flex-col gap-5 rounded-xl border-l-[3px] bg-card p-6 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg ${isVisited ? 'border-2 border-indigo-500' : 'border border-border'}`}
+      // The CSS transition covers only the hover lift, shadow and border — motion drives the
+      // transform, and a CSS transition on it too makes cards lag behind while they move
+      className={`@container group relative flex h-full flex-col gap-5 rounded-xl border-l-[3px] bg-card p-6 transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-lg ${isVisited ? 'border-2 border-indigo-500' : 'border border-border'}`}
       style={scoreBorderStyle(match.score)}
     >
       {/* Header */}
@@ -1017,46 +1023,60 @@ function Dashboard() {
         <TrialExpiredState />
       ) : isEmpty(matches) ? (
         <EmptyState status={activeTab} />
-      ) : isEmpty(filteredMatches) ? (
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="flex flex-col items-center justify-center gap-4 py-24 text-center"
-        >
-          <div className="flex size-16 items-center justify-center rounded-2xl bg-muted">
-            <SlidersHorizontal size={24} className="text-muted-foreground" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-sm font-semibold text-foreground">
-              {locationFilterActive || sizeFilterActive ? 'No matches for these filters' : `No matches above ${minScore}`}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {locationFilterActive || sizeFilterActive ? 'Change the location or size, or lower the score filter.' : 'Lower the score filter to see more results.'}
-            </p>
-          </div>
-        </motion.div>
       ) : (
-        <motion.div layout className={gridClass[columns]}>
-          <AnimatePresence mode="popLayout">
-            {map(filter(filteredMatches, (m) => !hiddenIds.has(m.id)), (match, i) => (
-              <motion.div key={match.id} transition={{ delay: i * 0.04 }} className="h-full">
-                <MatchCard
-                  match={match}
-                  currentStatus={activeTab}
-                  onAction={(id, status) => updateStatus({ id, status })}
-                  isPending={isMutating && isEqual(variables?.id, match.id)}
-                  isVisited={lastVisitedJobId === match.job.id}
-                  onVisit={handleVisit}
-                  isAnyGenerating={!isEqual(generatingMatchId, null) && !isEqual(generatingMatchId, match.id)}
-                  isTrialExpired={user.trial_expired}
-                  onGeneratingChange={setGeneratingMatchId}
-                  reasonExpanded={reasonExpanded}
-                  onReasonExpandedChange={setReasonExpanded}
-                />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </motion.div>
+        // Fades between the card list and "no matches" instead of swapping in one frame
+        <AnimatePresence mode="wait" initial={false}>
+          {isEmpty(filteredMatches) ? (
+            <motion.div
+              key="no-matches"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="flex flex-col items-center justify-center gap-4 py-24 text-center"
+            >
+              <div className="flex size-16 items-center justify-center rounded-2xl bg-muted">
+                <SlidersHorizontal size={24} className="text-muted-foreground" />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-sm font-semibold text-foreground">
+                  {locationFilterActive || sizeFilterActive ? 'No matches for these filters' : `No matches above ${minScore}`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {locationFilterActive || sizeFilterActive ? 'Change the location or size, or lower the score filter.' : 'Lower the score filter to see more results.'}
+                </p>
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="matches"
+              layout
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className={gridClass[columns]}
+            >
+              <AnimatePresence mode="popLayout">
+                {map(filter(filteredMatches, (m) => !hiddenIds.has(m.id)), (match) => (
+                  <motion.div key={match.id} className="h-full">
+                    <MatchCard
+                      match={match}
+                      currentStatus={activeTab}
+                      onAction={(id, status) => updateStatus({ id, status })}
+                      isPending={isMutating && isEqual(variables?.id, match.id)}
+                      isVisited={lastVisitedJobId === match.job.id}
+                      onVisit={handleVisit}
+                      isAnyGenerating={!isEqual(generatingMatchId, null) && !isEqual(generatingMatchId, match.id)}
+                      isTrialExpired={user.trial_expired}
+                      onGeneratingChange={setGeneratingMatchId}
+                      reasonExpanded={reasonExpanded}
+                      onReasonExpandedChange={setReasonExpanded}
+                    />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </AnimatePresence>
       )}
     </Container>
   )
