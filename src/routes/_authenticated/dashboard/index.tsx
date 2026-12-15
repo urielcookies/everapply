@@ -8,7 +8,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog'
 import PdfViewerModal from '#/components/PdfViewerModal'
 import { formatDistanceToNow } from 'date-fns'
-import { compact, countBy, filter, includes, isEmpty, isEqual, last, map, split, times, trim, uniqBy } from 'lodash'
+import { compact, countBy, filter, includes, isEmpty, isEqual, last, map, some, split, times, trim, uniqBy } from 'lodash'
 import { toast } from 'sonner'
 import axios from 'axios'
 import { useUserStore } from '#/stores/useUserStore'
@@ -26,6 +26,7 @@ export const Route = createFileRoute('/_authenticated/dashboard/')({
 
 type RemoteType = 'remote' | 'hybrid' | 'onsite'
 type MatchStatus = 'new' | 'saved' | 'applied' | 'dismissed'
+type CompanySize = 'small' | 'mid' | 'large'
 
 interface Job {
   id: string
@@ -39,6 +40,8 @@ interface Job {
   description: string | null
   salary_min: number | null
   salary_max: number | null
+  company_size: CompanySize | null
+  applicants: number | null
 }
 
 interface Match {
@@ -125,8 +128,8 @@ const US_STATES: Record<string, string> = {
   Virginia: 'VA', Washington: 'WA', 'West Virginia': 'WV', Wisconsin: 'WI', Wyoming: 'WY',
 }
 
-// Location filter values besides a state code
-const ALL_LOCATIONS = 'all'
+// The "All" value of the location and size filters, and the location filter's catch-all
+const ALL = 'all'
 const ANYWHERE = 'anywhere'
 
 // The two-letter state of a place — "Albuquerque, New Mexico" and "Rio Rancho, NM" both give
@@ -136,6 +139,54 @@ function stateCode(place: string): string | null {
   const part = trim(last(split(place, ',')))
   if (/^[A-Z]{2}$/.test(part)) return part
   return US_STATES[part] ?? null
+}
+
+const COMPANY_SIZE_LABELS: Record<CompanySize, string> = {
+  small: 'Small co.',
+  mid: 'Mid-size co.',
+  large: 'Large co.',
+}
+
+// 25 is LinkedIn's floor ("be among the first 25"), so it means 25 or fewer
+function applicantsText(applicants: number): string {
+  return applicants <= 25 ? 'Under 25 applicants' : `${applicants} applicants`
+}
+
+interface FilterChipOption {
+  value: string
+  label: string
+  count: number
+}
+
+// A single-choice row of chips with a match count on each — two equal columns on phones
+function FilterChips({ label, value, options, onChange }: {
+  label: string
+  value: string
+  options: FilterChipOption[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
+      <span className="shrink-0 text-xs font-medium text-muted-foreground">{label}</span>
+      <ToggleGroup
+        aria-label={`Filter by ${label.toLowerCase()}`}
+        value={[value]}
+        onValueChange={(val: string[]) => onChange(val[0] ?? ALL)}
+        className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-fit sm:flex-wrap sm:justify-start"
+      >
+        {map(options, (option) => (
+          <ToggleGroupItem
+            key={option.value}
+            value={option.value}
+            className="h-7 justify-between rounded-md border border-border px-3 py-1 text-xs font-medium odd:last:col-span-2 sm:justify-center aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+          >
+            {option.label}
+            <span className="ml-1.5 font-mono text-[0.625rem] opacity-70">{option.count}</span>
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  )
 }
 
 function RemoteBadge({ type }: { type: RemoteType }) {
@@ -448,6 +499,20 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
             <span className={`text-xs ${match.job.salary_min == null && match.job.salary_max == null ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}>
               {jobSalaryText(match.job)}
             </span>
+            {match.job.company_size && (
+              <>
+                <span className="text-border">·</span>
+                <span className="text-xs text-muted-foreground">{COMPANY_SIZE_LABELS[match.job.company_size]}</span>
+              </>
+            )}
+            {match.job.applicants != null && (
+              <>
+                <span className="text-border">·</span>
+                <span className={`text-xs ${match.job.applicants <= 25 ? 'font-medium text-primary' : 'text-muted-foreground'}`}>
+                  {applicantsText(match.job.applicants)}
+                </span>
+              </>
+            )}
           </div>
         </div>
         <ScoreBlock score={match.score} />
@@ -624,7 +689,8 @@ function Dashboard() {
     (user.preferences?.salary_max as number) ?? SALARY_MAX,
   ])
   const [generatingMatchId, setGeneratingMatchId] = useState<string | null>(null)
-  const [locationFilter, setLocationFilter] = useState<string>(ALL_LOCATIONS)
+  const [locationFilter, setLocationFilter] = useState<string>(ALL)
+  const [sizeFilter, setSizeFilter] = useState<string>(ALL)
 
   useEffect(() => {
     if (!user.resume_url) {
@@ -745,11 +811,17 @@ function Dashboard() {
   }
   const locationCounts = countBy(matches, (m) => jobLocationKey(m.job))
   const showLocationFilter = locationOptions.length > 1
-  const locationFilterActive = showLocationFilter && !isEqual(locationFilter, ALL_LOCATIONS)
+  const locationFilterActive = showLocationFilter && !isEqual(locationFilter, ALL)
+
+  // Only shown once some matches carry a size — jobs without one drop out while filtering
+  const sizeCounts = countBy(matches, (m) => m.job.company_size)
+  const showSizeFilter = some(matches, (m) => m.job.company_size != null)
+  const sizeFilterActive = showSizeFilter && !isEqual(sizeFilter, ALL)
 
   const filteredMatches = filter(matches, (m) => {
     if (m.score < minScore) return false
     if (locationFilterActive && !isEqual(jobLocationKey(m.job), locationFilter)) return false
+    if (sizeFilterActive && !isEqual(m.job.company_size, sizeFilter)) return false
     // The job's whole range has to fit inside the filter — a posting that can
     // pay above the ceiling is out, even if part of its range is in range.
     if (salaryFilterActive) {
@@ -784,7 +856,7 @@ function Dashboard() {
             {tab.label}
             {isEqual(activeTab, tab.value) && !isEmpty(matches) && (
               <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[0.625rem] font-semibold text-muted-foreground">
-                {(minScore > 0 || salaryFilterActive || locationFilterActive) ?`${filteredMatches.length}/${matches!.length}` : matches!.length}
+                {(minScore > 0 || salaryFilterActive || locationFilterActive || sizeFilterActive) ? `${filteredMatches.length}/${matches!.length}` : matches!.length}
               </span>
             )}
           </Button>
@@ -889,33 +961,30 @@ function Dashboard() {
           </div>
           {/* Location */}
           {showLocationFilter && (
-            <div className="flex flex-col gap-2 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
-              <span className="shrink-0 text-xs font-medium text-muted-foreground">Location</span>
-              <ToggleGroup
-                aria-label="Filter by location"
-                value={[locationFilter]}
-                onValueChange={(val: string[]) => setLocationFilter(val[0] ?? ALL_LOCATIONS)}
-                className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-fit sm:flex-wrap sm:justify-start"
-              >
-                {map(
-                  [
-                    { value: ALL_LOCATIONS, label: 'All', count: matches!.length },
-                    ...map(locationOptions, ({ state, label }) => ({ value: state, label, count: locationCounts[state] ?? 0 })),
-                    { value: ANYWHERE, label: 'Remote / anywhere', count: locationCounts[ANYWHERE] ?? 0 },
-                  ],
-                  ({ value, label, count }) => (
-                    <ToggleGroupItem
-                      key={value}
-                      value={value}
-                      className="h-7 justify-between rounded-md border border-border px-3 py-1 text-xs font-medium odd:last:col-span-2 sm:justify-center aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
-                    >
-                      {label}
-                      <span className="ml-1.5 font-mono text-[0.625rem] opacity-70">{count}</span>
-                    </ToggleGroupItem>
-                  ),
-                )}
-              </ToggleGroup>
-            </div>
+            <FilterChips
+              label="Location"
+              value={locationFilter}
+              onChange={setLocationFilter}
+              options={[
+                { value: ALL, label: 'All', count: matches!.length },
+                ...map(locationOptions, ({ state, label }) => ({ value: state, label, count: locationCounts[state] ?? 0 })),
+                { value: ANYWHERE, label: 'Remote / anywhere', count: locationCounts[ANYWHERE] ?? 0 },
+              ]}
+            />
+          )}
+          {/* Company size */}
+          {showSizeFilter && (
+            <FilterChips
+              label="Company size"
+              value={sizeFilter}
+              onChange={setSizeFilter}
+              options={[
+                { value: ALL, label: 'All', count: matches!.length },
+                { value: 'small', label: 'Small', count: sizeCounts.small ?? 0 },
+                { value: 'mid', label: 'Mid-size', count: sizeCounts.mid ?? 0 },
+                { value: 'large', label: 'Large', count: sizeCounts.large ?? 0 },
+              ]}
+            />
           )}
         </div>
       )}
@@ -944,10 +1013,10 @@ function Dashboard() {
           </div>
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-semibold text-foreground">
-              {locationFilterActive ? 'No matches in this location' : `No matches above ${minScore}`}
+              {locationFilterActive || sizeFilterActive ? 'No matches for these filters' : `No matches above ${minScore}`}
             </p>
             <p className="text-xs text-muted-foreground">
-              {locationFilterActive ? 'Pick another location or lower the score filter.' : 'Lower the score filter to see more results.'}
+              {locationFilterActive || sizeFilterActive ? 'Change the location or size, or lower the score filter.' : 'Lower the score filter to see more results.'}
             </p>
           </div>
         </motion.div>
