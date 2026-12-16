@@ -17,6 +17,13 @@ declare module '@tanstack/react-router' {
   }
 }
 
+// Dev is skipped so the worker never interferes with Vite HMR
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js')
+  })
+}
+
 const rootElement = document.getElementById('app')!
 
 ReactDOM.createRoot(rootElement).render(

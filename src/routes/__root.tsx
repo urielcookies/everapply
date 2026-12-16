@@ -1,5 +1,5 @@
 import { ClerkProvider } from '@clerk/clerk-react'
-import { Outlet, createRootRouteWithContext } from '@tanstack/react-router'
+import { HeadContent, Outlet, createRootRouteWithContext } from '@tanstack/react-router'
 import type { QueryClient } from '@tanstack/react-query'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
@@ -16,6 +16,13 @@ import { getClerkAppearance } from '#/lib/clerkAppearance'
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  head: () => ({
+    meta: [
+      { title: 'EverApply' },
+      // Logged-in pages stay out of search results; public routes override this
+      { name: 'robots', content: 'noindex' },
+    ],
+  }),
   component: RootComponent,
 })
 
@@ -43,6 +50,7 @@ function RootComponent() {
 
   return (
     <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/" appearance={getClerkAppearance(isDark)}>
+      <HeadContent />
       <TooltipProvider>
       <Header onMenuToggle={() => setSidebarOpen(prev => !prev)} isSidebarOpen={sidebarOpen} />
       <div className="flex">

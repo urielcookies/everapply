@@ -1,3 +1,10 @@
 # https://www.robotstxt.org/robotstxt.html
 User-agent: *
-Disallow:
+Disallow: /dashboard
+Disallow: /targeted-resume
+Disallow: /playground
+Disallow: /preferences
+Disallow: /settings
+Disallow: /onboarding
+
+Sitemap: https://everapply.everscode.com/sitemap.xml

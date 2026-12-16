@@ -1,8 +1,18 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useAuth } from '@clerk/clerk-react'
 import { useEffect } from 'react'
+import { pageHead } from '#/lib/seo'
 
 export const Route = createFileRoute('/about')({
+  head: () => {
+    const head = pageHead({
+      title: 'About EverApply',
+      description:
+        'Why EverApply exists and what it does: scheduled job searches, AI match scores, company size filters, and an Apply Kit for every job.',
+      path: '/about',
+    })
+    return { ...head, meta: [...head.meta, { name: 'robots', content: 'index, follow' }] }
+  },
   component: About,
 })
 
@@ -35,12 +45,12 @@ function About() {
         </h2>
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            ['Pulls listings daily', 'Fresh job postings are fetched automatically every morning so you don\'t have to.'],
+            ['Searches four times a day', 'New job listings are pulled at 6, 10, 2, and 6 Mountain Time on weekdays so you don\'t have to.'],
             ['Scores against your resume', 'DeepSeek reads your resume and each job description, then gives a 0–100 match score with a short explanation.'],
-            ['Filters your preferences', 'Remote, hybrid, onsite, location, clearance — set once, applied to everything.'],
-            ['Surfaces only what fits', 'You see a ranked list of jobs that passed your filters and scored above your threshold.'],
-            ['Generates ATS resumes', 'For any matched job, generate a resume tailored to that role in one click — optimized for applicant tracking systems.'],
-            ['Tracks your pipeline', 'Save jobs for later, mark them applied, or dismiss them. Your queue stays clean.'],
+            ['Filters your preferences', 'Titles, locations, remote or onsite, salary, clearance. Set once, applied to everything.'],
+            ['Spots smaller companies', 'Each match shows company size and applicant count, so you can focus on small and mid-size teams.'],
+            ['Builds your Apply Kit', 'Honest feedback on the fit, a tailored ATS resume, and drafted answers to application questions.'],
+            ['Tracks your pipeline', 'Save jobs for later, mark them applied, or dismiss them. Email alerts bring strong matches to you.'],
           ].map(([title, desc]) => (
             <div key={title} className="rounded-lg border border-border bg-card p-5">
               <h3 className="mb-2 text-sm font-semibold text-foreground">{title}</h3>
@@ -55,7 +65,7 @@ function About() {
           Stack
         </h2>
         <div className="flex flex-wrap gap-2">
-          {['React', 'TypeScript', 'TanStack Router', 'TanStack Query', 'Tailwind CSS', 'shadcn/ui', 'Clerk', 'Zustand', 'DeepSeek AI', 'FastAPI', 'Python', 'Cloudflare R2'].map((tech) => (
+          {['React', 'TypeScript', 'TanStack Router', 'TanStack Query', 'Tailwind CSS', 'shadcn/ui', 'Clerk', 'Zustand', 'DeepSeek AI', 'FastAPI', 'Python', 'PostgreSQL', 'Apify', 'Cloudflare R2'].map((tech) => (
             <span
               key={tech}
               className="rounded border border-border bg-card px-3 py-1 font-mono text-xs text-muted-foreground"

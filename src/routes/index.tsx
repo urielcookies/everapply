@@ -4,12 +4,13 @@ import {
   Brain,
   RefreshCw,
   MapPin,
-  ShieldOff,
   FileText,
   SlidersHorizontal,
   ListChecks,
   Sparkles,
   BookmarkCheck,
+  Building2,
+  Mail,
   Zap,
   Target,
   UserCheck,
@@ -17,10 +18,22 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Button } from '#/components/ui/button'
-import { useAuth } from '@clerk/clerk-react'
+import { SignInButton, useAuth } from '@clerk/clerk-react'
 import { useEffect } from 'react'
+import { pageHead } from '#/lib/seo'
 
-export const Route = createFileRoute('/')({ component: LandingPage })
+export const Route = createFileRoute('/')({
+  head: () => {
+    const head = pageHead({
+      title: 'EverApply | AI job matching scored against your resume',
+      description:
+        'EverApply pulls fresh job listings four times a day, scores each one 0 to 100 against your resume, and shows only the matches worth your time.',
+      path: '/',
+    })
+    return { ...head, meta: [...head.meta, { name: 'robots', content: 'index, follow' }] }
+  },
+  component: LandingPage,
+})
 
 /* ─── Data ──────────────────────────────────────────────────────────────── */
 
@@ -47,19 +60,19 @@ const STEPS: Step[] = [
   {
     number: '02',
     title: 'Set your preferences',
-    description: 'Remote, hybrid, or onsite. Location and clearance preference — set once.',
+    description: 'Titles, locations, remote or onsite, salary, and clearance. Set once.',
     icon: SlidersHorizontal,
   },
   {
     number: '03',
     title: 'Review your matches',
-    description: 'Every morning, a fresh ranked list of jobs scored against your resume.',
+    description: 'Four times every weekday, fresh job listings scored against your resume.',
     icon: ListChecks,
   },
   {
     number: '04',
-    title: 'Apply with a tailored resume',
-    description: 'Generate an ATS-optimized resume for any matched job in one click.',
+    title: 'Apply with a full kit',
+    description: 'Honest feedback on the fit, a tailored ATS resume, and drafted answers to application questions.',
     icon: Sparkles,
   },
 ]
@@ -69,31 +82,31 @@ const FEATURES: Feature[] = [
     icon: Brain,
     title: 'AI scoring',
     description:
-      'Every job gets a 0–100 match score against your resume. DeepSeek reads both and tells you exactly why it fits.',
+      "Every job gets a 0–100 match score against your resume. DeepSeek reads both and tells you exactly why it fits, or why it doesn't.",
   },
   {
     icon: RefreshCw,
-    title: 'Daily updates',
+    title: 'Four searches a day',
     description:
-      'Fresh listings pulled every morning. New matches land in your queue automatically — no manual searching.',
+      'New listings are pulled at 6, 10, 2, and 6 Mountain Time on weekdays. New matches land in your queue automatically.',
   },
   {
     icon: MapPin,
     title: 'Location & remote filter',
     description:
-      "Set once. Remote, hybrid, or onsite. You never see a job that doesn't match your preference.",
+      'Search several cities at once, then filter your matches by state, score, and salary.',
   },
   {
-    icon: ShieldOff,
-    title: 'Clearance filter',
+    icon: Building2,
+    title: 'Company size & applicants',
     description:
-      'Mark clearance-required jobs as off-limits and they stay out of your queue entirely.',
+      'See if a company is small, mid-size, or large and how many people already applied. Filter for smaller teams where you stand out.',
   },
   {
-    icon: Sparkles,
-    title: '4 AI resume modes',
+    icon: Mail,
+    title: 'Email alerts',
     description:
-      'From auto-generated job match resumes to a full resume playground — four distinct AI modes to optimize, tailor, and benchmark your resume.',
+      'Get strong new matches in your inbox after each search, with the score, company size, and applicant count.',
   },
   {
     icon: BookmarkCheck,
@@ -114,16 +127,19 @@ function Hero() {
       <h1 className="mx-auto mb-4 max-w-3xl text-4xl font-bold leading-tight tracking-tight text-foreground sm:text-5xl lg:text-6xl">
         Jobs scored.{' '}
         <span className="text-muted-foreground">Noise filtered.</span>{' '}
-        Every morning.
+        Every weekday.
       </h1>
       <p className="mx-auto mb-8 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-        EverApply pulls fresh job listings daily, scores every one 0–100
-        against your resume, and surfaces only the matches worth your time.
+        EverApply pulls fresh job listings four times a day, scores every
+        job 0–100 against your resume, and surfaces only the matches worth
+        your time.
       </p>
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <Button size="lg" className="font-semibold">
-          Get started
-        </Button>
+        <SignInButton mode="modal" forceRedirectUrl="/dashboard">
+          <Button size="lg" className="font-semibold">
+            Get started
+          </Button>
+        </SignInButton>
         <Link
           to="/about"
           className="text-sm text-muted-foreground underline-offset-4 hover:underline"
@@ -231,9 +247,9 @@ const RESUME_MODES = [
   {
     icon: Target,
     label: 'Manual',
-    title: 'Targeted Resume',
+    title: 'Apply Kit',
     description:
-      'Paste any job description and get a tailored version of your resume instantly. Same AI, fully on demand.',
+      'Paste any job description to get honest feedback on the fit (apply, stretch, or skip), a tailored resume, and drafted answers to the application questions.',
   },
   {
     icon: UserCheck,
@@ -295,11 +311,13 @@ function BottomCTA() {
           Ready to stop searching?
         </h2>
         <p className="mb-8 text-sm text-muted-foreground">
-          Upload your resume once. Get ranked matches every morning.
+          Upload your resume once. Get ranked matches every weekday.
         </p>
-        <Button size="lg" className="font-semibold">
-          Get started
-        </Button>
+        <SignInButton mode="modal" forceRedirectUrl="/dashboard">
+          <Button size="lg" className="font-semibold">
+            Get started
+          </Button>
+        </SignInButton>
       </div>
     </section>
   )
