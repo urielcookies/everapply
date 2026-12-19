@@ -539,11 +539,11 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
             <span className={`text-xs ${match.job.salary_min == null && match.job.salary_max == null ? 'text-muted-foreground/50' : 'text-muted-foreground'}`}>
               {jobSalaryText(match.job)}
             </span>
-            {match.job.company_size && (
-              <>
-                <span className="text-border">·</span>
-                <span className="text-xs text-muted-foreground">{COMPANY_SIZE_LABELS[match.job.company_size]}</span>
-              </>
+            <span className="text-border">·</span>
+            {match.job.company_size ? (
+              <span className="text-xs text-muted-foreground">{COMPANY_SIZE_LABELS[match.job.company_size]}</span>
+            ) : (
+              <span className="text-xs text-muted-foreground/50">Unknown size</span>
             )}
             <span className="text-border">·</span>
             {match.job.applicants != null ? (
