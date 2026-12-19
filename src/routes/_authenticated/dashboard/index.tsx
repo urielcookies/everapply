@@ -3,10 +3,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '@clerk/clerk-react'
 import { motion, AnimatePresence } from 'motion/react'
-import { Bookmark, Send, X, ExternalLink, Briefcase, AlertTriangle, Sparkles, FileText, Loader2, RotateCcw, SlidersHorizontal, LayoutList, Columns2, Grid3x3, DollarSign, ChevronDown } from 'lucide-react'
+import { Bookmark, Send, X, ExternalLink, Briefcase, AlertTriangle, Sparkles, FileText, Loader2, RotateCcw, SlidersHorizontal, Bot, FileDown, LayoutList, Columns2, Grid3x3, DollarSign, ChevronDown } from 'lucide-react'
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog'
 import PdfViewerModal from '#/components/PdfViewerModal'
+import ExportPreviewModal from '#/components/ExportPreviewModal'
 import { formatDistanceToNow } from 'date-fns'
 import { compact, countBy, filter, includes, isEmpty, isEqual, last, map, some, split, times, trim, uniqBy } from 'lodash'
 import { toast } from 'sonner'
@@ -25,7 +26,7 @@ export const Route = createFileRoute('/_authenticated/dashboard/')({
 })
 
 type RemoteType = 'remote' | 'hybrid' | 'onsite'
-type MatchStatus = 'new' | 'saved' | 'applied' | 'dismissed'
+type MatchStatus = 'new' | 'saved' | 'automated' | 'applied' | 'dismissed'
 type CompanySize = 'small' | 'mid' | 'large'
 
 interface Job {
@@ -51,12 +52,14 @@ interface Match {
   reason: string
   status: MatchStatus
   ats_resume_url: string | null
+  exported_at: string | null
   job: Job
 }
 
 const TABS: { value: MatchStatus; label: string }[] = [
   { value: 'new', label: 'New' },
   { value: 'saved', label: 'Saved' },
+  { value: 'automated', label: 'Automated' },
   { value: 'applied', label: 'Applied' },
   { value: 'dismissed', label: 'Dismissed' },
 ]
@@ -337,6 +340,10 @@ function EmptyState({ status }: { status: MatchStatus }) {
               ? 'No fetches run over the weekend. The next batch arrives Monday at 6:00 AM Mountain Time.'
               : 'New matches are fetched on weekdays at 6:00 AM, 10:00 AM, 2:00 PM and 6:00 PM Mountain Time. Check back then.'}
           </p>
+        ) : isEqual(status, 'automated') ? (
+          <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">
+            Use Automate on a New or Saved job to queue it for your AI agent.
+          </p>
         ) : (
           <p className="text-xs text-muted-foreground">Nothing here yet.</p>
         )}
@@ -423,6 +430,9 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
   const [descriptionOpen, setDescriptionOpen] = useState(false)
   const [reasonTruncated, setReasonTruncated] = useState(false)
   const reasonRef = useRef<HTMLParagraphElement>(null)
+  // Only marked on the Automated tab; a match moved back out keeps its exported_at
+  const isExported = isEqual(currentStatus, 'automated') && Boolean(match.exported_at)
+  const cardBorder = isVisited ? 'border-2 border-indigo-500' : isExported ? 'border-2 border-cyan-500' : 'border border-border'
 
   useLayoutEffect(() => {
     const el = reasonRef.current
@@ -495,7 +505,7 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
       data-visited-card={isVisited ? 'true' : undefined}
       // The CSS transition covers only the hover lift, shadow and border — motion drives the
       // transform, and a CSS transition on it too makes cards lag behind while they move
-      className={`@container group relative flex h-full flex-col gap-5 rounded-xl border-l-[3px] bg-card p-6 transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-lg ${isVisited ? 'border-2 border-indigo-500' : 'border border-border'}`}
+      className={`@container group relative flex h-full flex-col gap-5 rounded-xl border-l-[3px] bg-card p-6 transition-[translate,box-shadow,border-color] duration-200 hover:-translate-y-0.5 hover:shadow-lg ${cardBorder}`}
       style={scoreBorderStyle(match.score)}
     >
       {/* Header */}
@@ -564,6 +574,11 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
       {/* Footer */}
       <div className="mt-auto flex flex-col gap-3 border-t border-border pt-4 @lg:flex-row @lg:items-center @lg:justify-between">
         <div className="flex items-center gap-2">
+          {isExported && (
+            <span className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 text-[0.625rem] font-semibold tracking-wider text-cyan-500 uppercase whitespace-nowrap">
+              Exported
+            </span>
+          )}
           <span className="text-xs text-muted-foreground whitespace-nowrap">{relativeTime(match.job.posted_at)}</span>
           <span className="text-muted-foreground/40">·</span>
           <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">
@@ -633,6 +648,22 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Restore to new</TooltipContent>
+            </Tooltip>
+          )}
+          {(isEqual(currentStatus, 'new') || isEqual(currentStatus, 'saved')) && (
+            <Tooltip>
+              <TooltipTrigger render={<span />}>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={isPending}
+                  onClick={() => onAction(match.id, 'automated')}
+                  className="hover:border-cyan-500/30 hover:bg-cyan-500/5 hover:text-cyan-500"
+                >
+                  <Bot size={13} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Automate: queue for your AI agent</TooltipContent>
             </Tooltip>
           )}
           {currentStatus !== 'dismissed' && (
@@ -729,6 +760,8 @@ function Dashboard() {
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
   const [sizeFilter, setSizeFilter] = useState<string>(ALL)
   const [filtersCollapsed, setFiltersCollapsed] = useState<boolean>(readFiltersCollapsed)
+  const [includeAtsResume, setIncludeAtsResume] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
 
   useEffect(() => {
     if (!user.resume_url) {
@@ -769,6 +802,25 @@ function Dashboard() {
         ? (err.response?.data?.message ?? err.response?.data?.error ?? err.message)
         : err.message
       toast.error('Failed to update status', { description: message })
+    },
+  })
+
+  const { mutate: markExported, isPending: isMarkingExported } = useMutation({
+    mutationFn: (matchIds: string[]) =>
+      everApplyApi<{ updated: number }>('/matches/mark-exported', getToken, {
+        method: 'POST',
+        data: { match_ids: matchIds },
+      }),
+    onSuccess: (_data, matchIds) => {
+      queryClient.invalidateQueries({ queryKey: ['matches'] })
+      setExportOpen(false)
+      toast.success(`Exported ${matchIds.length} job${matchIds.length === 1 ? '' : 's'}`)
+    },
+    onError: (err) => {
+      const message = axios.isAxiosError(err)
+        ? (err.response?.data?.message ?? err.response?.data?.error ?? err.message)
+        : err.message
+      toast.error('Exported, but the jobs weren\'t marked exported', { description: message })
     },
   })
 
@@ -889,7 +941,36 @@ function Dashboard() {
   const sizePool = filter(matches, (m) => passesScoreAndSalary(m) && passesLocation(m))
   const sizeCounts = countBy(sizePool, (m) => jobSizeKey(m.job))
 
-  const filteredMatches = filter(matches, (m) => passesScoreAndSalary(m) && passesLocation(m) && passesSize(m))
+  // Automated and Applied have no filter card, so a saved score or salary filter can't hide
+  // their jobs
+  const isAutomatedTab = isEqual(activeTab, 'automated')
+  const hasFilters = !isAutomatedTab && !isEqual(activeTab, 'applied')
+  const filteredMatches = !hasFilters
+    ? (matches ?? [])
+    : filter(matches, (m) => passesScoreAndSalary(m) && passesLocation(m) && passesSize(m))
+  const unexportedCount = filter(matches, (m) => !m.exported_at).length
+  const exportedCount = (matches?.length ?? 0) - unexportedCount
+
+  // Shared by the filter card and the Automated tab's export bar
+  const columnToggle = (
+    <div className="ml-auto hidden shrink-0 items-center gap-1 lg:flex">
+      {([
+        { col: 1 as const, icon: <LayoutList size={14} />, requiresXl: false },
+        { col: 2 as const, icon: <Columns2 size={14} />, requiresXl: false },
+        { col: 3 as const, icon: <Grid3x3 size={14} />, requiresXl: true },
+      ]).filter(({ requiresXl }) => !requiresXl || isXl).map(({ col, icon }) => (
+        <Button
+          key={col}
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => setColumns(col)}
+          className={effectiveColumns === col ? 'bg-muted text-foreground' : 'text-muted-foreground'}
+        >
+          {icon}
+        </Button>
+      ))}
+    </div>
+  )
 
   const gridClass: Record<1 | 2 | 3, string> = {
     1: 'flex flex-col gap-3',
@@ -915,15 +996,57 @@ function Dashboard() {
             {tab.label}
             {isEqual(activeTab, tab.value) && !isEmpty(matches) && (
               <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[0.625rem] font-semibold text-muted-foreground">
-                {(minScore > 0 || salaryFilterActive || locationFilterActive || sizeFilterActive) ? `${filteredMatches.length}/${matches!.length}` : matches!.length}
+                {hasFilters && (minScore > 0 || salaryFilterActive || locationFilterActive || sizeFilterActive) ? `${filteredMatches.length}/${matches!.length}` : matches!.length}
               </span>
             )}
           </Button>
         ))}
       </div>
 
+      {/* Export bar */}
+      {isAutomatedTab && !isLoading && !isError && !isEmpty(matches) && (
+        <div className="mb-5 flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-2.5 sm:flex-row sm:items-center sm:gap-4">
+          <span className="text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">{unexportedCount}</span> ready to export
+            {exportedCount > 0 && (
+              <>
+                <span className="mx-1.5 text-border">·</span>
+                <span className="font-semibold text-cyan-500">{exportedCount}</span> exported
+              </>
+            )}
+          </span>
+          <div className="flex items-center gap-2 sm:ml-auto">
+            <Switch id="include-ats-resume" size="sm" checked={includeAtsResume} onCheckedChange={setIncludeAtsResume} />
+            <label htmlFor="include-ats-resume" className="cursor-pointer text-xs font-medium text-muted-foreground">
+              Include ATS resume links
+            </label>
+          </div>
+          <Button size="sm" onClick={() => setExportOpen(true)}>
+            <FileDown size={12} />
+            Export
+          </Button>
+          <div className="hidden lg:block lg:h-5 lg:w-px lg:bg-border" />
+          {columnToggle}
+        </div>
+      )}
+      {isAutomatedTab && (
+        <ExportPreviewModal
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          matches={matches ?? []}
+          includeAtsResume={includeAtsResume}
+          onExported={markExported}
+          isMarking={isMarkingExported}
+        />
+      )}
+
+      {/* Applied keeps only the column buttons the filter card would have held */}
+      {isEqual(activeTab, 'applied') && !isLoading && !isError && !isEmpty(matches) && (
+        <div className="mb-5 hidden lg:flex">{columnToggle}</div>
+      )}
+
       {/* Filters */}
-      {!isLoading && !isError && !isEmpty(matches) && (
+      {hasFilters && !isLoading && !isError && !isEmpty(matches) && (
         <div className="mb-5 rounded-xl border border-border bg-card">
           <div className="flex items-center gap-3 px-4 py-2.5">
             <button
@@ -944,23 +1067,7 @@ function Dashboard() {
                 className={`shrink-0 transition-transform duration-200 ${filtersCollapsed ? '-rotate-90' : ''}`}
               />
             </button>
-            <div className="ml-auto hidden shrink-0 items-center gap-1 lg:flex">
-              {([
-                { col: 1 as const, icon: <LayoutList size={14} />, requiresXl: false },
-                { col: 2 as const, icon: <Columns2 size={14} />, requiresXl: false },
-                { col: 3 as const, icon: <Grid3x3 size={14} />, requiresXl: true },
-              ]).filter(({ requiresXl }) => !requiresXl || isXl).map(({ col, icon }) => (
-                <Button
-                  key={col}
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => setColumns(col)}
-                  className={effectiveColumns === col ? 'bg-muted text-foreground' : 'text-muted-foreground'}
-                >
-                  {icon}
-                </Button>
-              ))}
-            </div>
+            {columnToggle}
           </div>
           <AnimatePresence initial={false}>
             {!filtersCollapsed && (
