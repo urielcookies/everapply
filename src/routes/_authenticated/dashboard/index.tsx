@@ -33,7 +33,7 @@ interface Job {
   title: string
   company: string
   location: string
-  remote_type: RemoteType
+  remote_type: RemoteType | null
   source: string | null
   source_url: string
   posted_at: string
@@ -42,6 +42,7 @@ interface Job {
   salary_max: number | null
   company_size: CompanySize | null
   applicants: number | null
+  company_website: string | null
 }
 
 interface Match {
@@ -66,21 +67,29 @@ function scoreBorderStyle(score: number): React.CSSProperties {
   return { borderLeftColor: 'var(--chart-1)' }
 }
 
-function remoteLabel(type: RemoteType) {
+function remoteLabel(type: RemoteType | null) {
+  if (!type) {
+    return 'Unknown'
+  }
   return { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' }[type]
 }
 
-function remoteStyle(type: RemoteType): string {
+function remoteStyle(type: RemoteType | null): string {
   const map: Record<RemoteType, string> = {
     remote: 'bg-[oklch(0.623_0.188_260/0.12)] text-[oklch(0.623_0.188_260)] border-[oklch(0.623_0.188_260/0.25)]',
     hybrid: 'bg-[oklch(0.730_0.158_70/0.14)] text-[oklch(0.640_0.148_70)] border-[oklch(0.730_0.158_70/0.28)]',
     onsite: 'bg-muted text-muted-foreground border-border',
   }
+  if (!type) {
+    return 'bg-transparent text-muted-foreground/60 border-border border-dashed'
+  }
   return map[type]
 }
 
+// The API sends UTC times without a zone, which the browser would read as local time
 function relativeTime(dateStr: string) {
-  return formatDistanceToNow(new Date(dateStr), { addSuffix: true })
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(dateStr)
+  return formatDistanceToNow(new Date(hasZone ? dateStr : `${dateStr}Z`), { addSuffix: true })
 }
 
 const SALARY_MAX = 300000
@@ -205,7 +214,7 @@ function readFiltersCollapsed(): boolean {
 // One easing for cards entering, leaving and sliding into new spots when filters change
 const CARD_TRANSITION = { duration: 0.28, ease: [0.22, 1, 0.36, 1] } as const
 
-function RemoteBadge({ type }: { type: RemoteType }) {
+function RemoteBadge({ type }: { type: RemoteType | null }) {
   return (
     <span
       className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[0.625rem] font-semibold tracking-wider uppercase ${remoteStyle(type)}`}
@@ -508,9 +517,21 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
             />
           </a>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium text-muted-foreground">
-              {match.job.company}
-            </span>
+            {match.job.company_website ? (
+              <a
+                href={match.job.company_website}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group/company flex items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
+              >
+                {match.job.company}
+                <ExternalLink size={11} className="opacity-50 transition-opacity group-hover/company:opacity-100" />
+              </a>
+            ) : (
+              <span className="text-sm font-medium text-muted-foreground">
+                {match.job.company}
+              </span>
+            )}
             <span className="text-border">·</span>
             <span className="text-sm text-muted-foreground">{match.job.location}</span>
             <RemoteBadge type={match.job.remote_type} />
@@ -524,13 +545,13 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
                 <span className="text-xs text-muted-foreground">{COMPANY_SIZE_LABELS[match.job.company_size]}</span>
               </>
             )}
-            {match.job.applicants != null && (
-              <>
-                <span className="text-border">·</span>
-                <span className={`text-xs ${match.job.applicants <= 25 ? 'font-medium text-primary' : 'text-muted-foreground'}`}>
-                  {applicantsText(match.job.applicants)}
-                </span>
-              </>
+            <span className="text-border">·</span>
+            {match.job.applicants != null ? (
+              <span className={`text-xs ${match.job.applicants <= 25 ? 'font-medium text-primary' : 'text-muted-foreground'}`}>
+                {applicantsText(match.job.applicants)}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground/50">Unknown applicants</span>
             )}
           </div>
         </div>
@@ -557,15 +578,9 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground whitespace-nowrap">{relativeTime(match.job.posted_at)}</span>
           <span className="text-muted-foreground/40">·</span>
-          <a
-            href={match.job.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-primary whitespace-nowrap"
-          >
+          <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">
             {sourceLabel(match.job.source)}
-            <ExternalLink size={10} />
-          </a>
+          </span>
           {match.job.description && (
             <>
               <span className="text-muted-foreground/40">·</span>
