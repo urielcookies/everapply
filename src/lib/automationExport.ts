@@ -1,5 +1,5 @@
 import { format } from 'date-fns'
-import { isEmpty, join, map, replace, trim } from 'lodash'
+import { isEmpty, join, map, trim } from 'lodash'
 
 export interface AutomationExportJob {
   title: string
@@ -13,18 +13,18 @@ export interface AutomationExportMatch {
   job: AutomationExportJob
 }
 
-// Markdown would read a stray "[", "*" or "_" in a job title as formatting
-function escapeMarkdown(text: string): string {
-  return replace(trim(text), /([\\`*_[\]#|<>])/g, '\\$1')
+// The agent reads this as raw text, so escaping would put backslashes into application forms
+function cleanTitle(text: string): string {
+  return trim(text)
 }
 
 function jobSection(match: AutomationExportMatch, index: number, includeAtsResume: boolean): string {
   const { job } = match
   const lines = [
-    `## ${index + 1}. ${escapeMarkdown(job.title)} at ${escapeMarkdown(job.company)}`,
+    `## ${index + 1}. ${cleanTitle(job.title)} at ${cleanTitle(job.company)}`,
     '',
-    `- **Position:** ${escapeMarkdown(job.title)}`,
-    `- **Company:** ${escapeMarkdown(job.company)}`,
+    `- **Position:** ${cleanTitle(job.title)}`,
+    `- **Company:** ${cleanTitle(job.company)}`,
     `- **Company website:** ${job.company_website ?? 'Not available, find the company careers page from the job posting'}`,
     `- **Job posting:** ${job.source_url}`,
   ]
