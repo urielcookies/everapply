@@ -18,6 +18,13 @@ function cleanTitle(text: string): string {
   return trim(text)
 }
 
+// Scraped from the posting and sometimes plain wrong, so the agent is told to check
+function companyWebsiteLine(url: string | null): string {
+  return url
+    ? `${url} (from the job posting, unverified: confirm this is the right company before applying)`
+    : 'Not available, find the company careers page from the job posting'
+}
+
 function jobSection(match: AutomationExportMatch, index: number, includeAtsResume: boolean): string {
   const { job } = match
   const lines = [
@@ -25,7 +32,7 @@ function jobSection(match: AutomationExportMatch, index: number, includeAtsResum
     '',
     `- **Position:** ${cleanTitle(job.title)}`,
     `- **Company:** ${cleanTitle(job.company)}`,
-    `- **Company website:** ${job.company_website ?? 'Not available, find the company careers page from the job posting'}`,
+    `- **Company website:** ${companyWebsiteLine(job.company_website)}`,
     `- **Job posting:** ${job.source_url}`,
   ]
   if (includeAtsResume) {
