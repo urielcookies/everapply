@@ -517,21 +517,9 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
             />
           </a>
           <div className="flex flex-wrap items-center gap-2">
-            {match.job.company_website ? (
-              <a
-                href={match.job.company_website}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="group/company flex items-center gap-1 text-sm font-medium text-muted-foreground transition-colors hover:text-primary"
-              >
-                {match.job.company}
-                <ExternalLink size={11} className="opacity-50 transition-opacity group-hover/company:opacity-100" />
-              </a>
-            ) : (
-              <span className="text-sm font-medium text-muted-foreground">
-                {match.job.company}
-              </span>
-            )}
+            <span className="text-sm font-medium text-muted-foreground">
+              {match.job.company}
+            </span>
             <span className="text-border">·</span>
             <span className="text-sm text-muted-foreground">{match.job.location}</span>
             <RemoteBadge type={match.job.remote_type} />
@@ -591,6 +579,21 @@ function MatchCard({ match, currentStatus, onAction, isPending, isAnyGenerating,
                 Description
               </button>
             </>
+          )}
+          <span className="text-muted-foreground/40">·</span>
+          {match.job.company_website ? (
+            <a
+              href={match.job.company_website}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => onVisit(match.job.id)}
+              className="flex items-center gap-1 text-xs font-medium text-muted-foreground transition-colors hover:text-primary whitespace-nowrap"
+            >
+              Website
+              <ExternalLink size={11} />
+            </a>
+          ) : (
+            <span className="text-xs text-muted-foreground/50 whitespace-nowrap">No website</span>
           )}
         </div>
 
